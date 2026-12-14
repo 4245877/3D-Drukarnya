@@ -1,0 +1,31 @@
+{
+  "slug": "4-bay-nas-korpus-mini-itx-170x170",
+  "sku": "P53",
+  "merchandisingPriority": 0,
+  "featured": false,
+  "publicationStatus": "published",
+  "commercialRightsStatus": "permission_required",
+  "photoRightsStatus": "review_required",
+  "author": "xytx",
+  "sourceUrl": "https://makerworld.com/ru/models/2302558-nas-4-bay-case-for-standard-itx-170-170#profileId-2513185",
+  "license": "MakerWorld Exclusive License",
+  "title": "NAS-корпус на 4 диски для Mini-ITX 170 × 170 мм",
+  "shortDescription": "Настільний PETG-корпус для домашнього NAS зі стандартною платою Mini-ITX 170 × 170 мм і кошиком на чотири жорсткі диски.",
+  "description": "Корпус розроблено під материнську плату Mini-ITX 170 × 170 мм і чотири жорсткі диски. Знімна передня кришка відкриває доступ до дискового кошика без демонтажу зовнішнього кожуха. Окрему передню панель можна адаптувати під кнопку живлення, USB або OLED-дисплей. Для її монтажу автор вказує чотири термовставки M3 і шість гвинтів M3. На внутрішній рамі є прорізи під карти розширення. Перед виготовленням звір посадку плати й розташування її роз’ємів.\n\nПовний комплект охоплює шість пластин із трьох авторських профілів для Bambu Lab A1 із соплом 0,4 мм. Профіль №2513185 містить зовнішній кожух і передні панелі (4 пластини, 602 г PETG, шар 0,28 мм, 3 стінки). Профіль №2513188 містить внутрішню раму (331 г PETG), а №2513191 — дисковий кошик (207 г PETG). У цих двох профілях задано шар 0,2 мм і 2 стінки. Заповнення в усіх трьох профілях становить 15%. За розрахунком профілів комплект потребує близько 1140 г PETG і 39 год 15 хв друку.\n\nДо комплекту входять друковані деталі. Материнська плата, накопичувачі, блок живлення, вентилятори, кнопка, кабелі, металеві сітки, кріплення та складання окремо.\n\nАвтор моделі — xytx. На MakerWorld вказано MakerWorld Exclusive License. Для комерційного виготовлення потрібен окремий дозвіл правовласника.",
+  "weightGrams": 1140,
+  "price": 2850,
+  "priceType": "from",
+  "availability": "unconfirmed",
+  "publishOffer": false,
+  "priceNote": "Початкову ціну за повний комплект друкованих деталей розраховано на 1140 г PETG із шести пластин профілів №2513185, №2513188 і №2513191.",
+  "category": "Корпуси та дискові модулі",
+  "material": "PETG",
+  "leadTime": "Термін узгоджується після перевірки конфігурації",
+  "imageNotice": "Авторські фото xytx показують зібраний NAS, доступ до дисків і задню панель. Комплект містить друковані деталі корпусу. Електроніка, сітки та кріплення на фото показані для прикладу.",
+  "images": [
+    "https://makerworld.bblmw.com/makerworld/model/DSM00000002302558/design/2025-06-09_34199f4edd3a3.jpg?x-oss-process=image/resize,w_1000/format,webp",
+    "https://makerworld.bblmw.com/makerworld/model/DSM00000002302558/design/2025-06-09_70f3a1dd7dd4f.jpg?x-oss-process=image/resize,w_1000/format,webp",
+    "https://makerworld.bblmw.com/makerworld/model/DSM00000002302558/design/2025-06-09_fcf119775edf58.jpg?x-oss-process=image/resize,w_1000/format,webp",
+    "https://makerworld.bblmw.com/makerworld/model/DSM00000002302558/design/2025-06-09_37adf4b7fd8f18.jpg?x-oss-process=image/resize,w_1000/format,webp"
+  ]
+}

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TANMEK · Студия портрета</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#fbf5ec;color:#3d2419;font:16px/1.45 "Segoe UI",sans-serif}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(17rem,23rem);gap:4vw;align-items:center;max-width:1250px;margin:auto;padding:4vw}
+  canvas{width:100%;display:block;background:radial-gradient(ellipse,#f0cb94,transparent 70%);border-bottom:4px solid #5a3a2e}
+  section{display:grid;gap:1rem} h1{font:600 2.4rem/1 Georgia,serif;margin:0}
+  strong{letter-spacing:.16em;font-size:.75rem;color:#8e3f43}
+  select,button,a{font:inherit;border:1px solid #c5997a;border-radius:2rem;padding:.6rem 1rem;color:inherit;background:#fffcf7;text-align:center}
+  button,a{cursor:pointer}button[aria-pressed=true]{background:#ac4151;color:white}
+  [hidden]{display:none!important}label{display:grid;grid-template-columns:1fr auto} input{width:100%;grid-column:1/-1;accent-color:#ac4151}
+  div{display:flex;flex-wrap:wrap;gap:.6rem}a{background:transparent;text-decoration:none}
+  @media(max-width:750px){main{grid-template-columns:1fr;padding:5vw}canvas{max-width:50vh;justify-self:center}section{gap:.7rem}}
+</style>
+<main>
+  <canvas width="1200" height="1200" aria-label="Рафталия"></canvas>
+  <section>
+    <strong>TANMEK / 404</strong>
+    <h1>Студия портрета</h1>
+    <select id="series" aria-label="Серия"><option value="-1">Свободная поза</option></select>
+    <label id="phase" hidden>Кадр <output></output><input type="range" min="0" max="5" step="1" value="0"></label>
+    <select id="mood" aria-label="Эмоция"></select>
+    <div id="sliders"></div>
+    <div>
+      <button type="button" id="play" aria-pressed="false">Движение</button>
+      <button type="button" id="blink">Моргнуть</button>
+      <button type="button" id="reset">Сброс</button>
+    </div>
+    <div><a href="/3D-Drukarnya/123">Открыть 404</a><button id="export">Скачать PNG</button></div>
+  </section>
+</main>
+<script type="module">
+  import { moods, expression } from './expressions';
+  import { Director, eyelid } from './director';
+  import { draw } from './render';
+  import { rest } from './pose';
+  import { sheets, duration } from './sheets';
+  const $ = s => document.querySelector(s);
+  const canvas = $('canvas'), context = canvas.getContext('2d');
+  const select = $('#mood'), series = $('#series'), phase = $('#phase input');
+  sheets.forEach(({name,frames},i)=>series.add(new Option(name+' · '+frames.length,i)));
+  const names = ['Спокойствие','Внимательность','Доброжелательность','Радость','Задумчивость','Смущение','Удивление','Беспокойство','Серьёзность','Лёгкое недовольство','Сочувствие'];
+  Object.keys(moods).forEach((key,i)=>select.add(new Option(names[i],key)));
+  const controls = {};
+  for(const [key,title,min,max,value] of [
+    ['strength','Интенсивность',0,1,1],['blink','Смыкание век',0,1,0],
+    ['yaw','Поворот',-1,1,0],['pitch','Кивок',-1,1,0],['roll','Наклон',-1,1,0],
+    ['gazeX','Взгляд по горизонтали',-1,1,0],['ears','Уши',-1,1,0],
+  ]){
+    const label=document.createElement('label');
+    label.style.width='100%';
+    label.innerHTML=title+'<output></output><input type="range" step=".01" min="'+min+'" max="'+max+'" value="'+value+'">';
+    $('#sliders').append(label);
+    const control=controls[key]=label.querySelector('input');
+    control.oninput=()=>{label.querySelector('output').value=control.value;paint()};
+  }
+  const director=new Director();
+  const value=k=>Number(controls[k].value);
+  const limit=(x,max=1)=>Math.max(-max,Math.min(max,x));
+  let live=false, last=0, start=-1000, frame=0, next=0;
+  function seriesMode() {
+    const row = sheets[series.value];
+    $('#phase').hidden=!row;
+    select.hidden=$('#sliders').hidden=$('#blink').hidden=!!row;
+    if(row)phase.max=row.frames.length-1;
+    phase.value=0; next=0;
+    paint();
+  }
+  series.onchange=seriesMode;
+  phase.oninput=()=>{
+    if(live)$('#play').click();
+    paint();
+  };
+  function paint(t=performance.now()) {
+    const clip=sheets[series.value];
+    if(clip){
+      if(frame)cancelAnimationFrame(frame);
+      if(live && t>=next) {
+        if(next)phase.value=(Number(phase.value)+1)%clip.frames.length;
+        next=t+duration(clip.frames.length, Number(phase.value));
+      }
+      $('#phase output').value=(Number(phase.value)+1)+' / '+clip.frames.length;
+      draw(context,clip.frames[phase.value]);
+      frame=live?requestAnimationFrame(paint):0;
+      return;
+    }
+    const pose=expression(select.value,value('strength'));
+    if(live) {
+      const idle=director.step((t-last)/1000);
+      for(const key of ['breath','forelock','lock','trailing','blink'])pose[key]=idle[key];
+      for(const key of ['gazeX','gazeY','pitch','yaw','roll'])pose[key]+=idle[key]-rest[key];
+      pose.leftEar+=idle.leftEar-idle.ear;
+      pose.rightEar+=idle.rightEar-idle.ear;
+    }
+    last=t;
+    pose.blink=Math.max(value('blink'),pose.blink,eyelid((t-start)/1000));
+    for(const key of ['yaw','pitch','gazeX'])pose[key]=limit(pose[key]+value(key));
+    pose.roll=limit(pose.roll+.085*value('roll'),.085);
+    for(const key of ['leftEar','rightEar'])pose[key]=limit(pose[key]+value('ears')*.15,.155);
+    draw(context,pose);
+    if(frame)cancelAnimationFrame(frame);
+    frame=live||t-start<250?requestAnimationFrame(paint):0;
+  }
+  $('#play').onclick=()=>{live=!live;next=0;$('#play').setAttribute('aria-pressed',String(live));paint()};
+  $('#blink').onclick=()=>{start=performance.now();paint()};
+  $('#reset').onclick=()=>{
+    if(live)$('#play').click();
+    series.value='-1';seriesMode();select.value='calm';
+    for(const control of Object.values(controls)){control.value=control.defaultValue;control.oninput()}
+  };
+  $('#export').onclick=()=>{const a=document.createElement('a');a.download=(sheets[series.value]?.name ? sheets[series.value].name+'-'+(1+Number(phase.value)) : select.value)+'.png';a.href=canvas.toDataURL();a.click()};
+  select.onchange=()=>paint();
+  $('#reset').click();
+</script>
+</html>
