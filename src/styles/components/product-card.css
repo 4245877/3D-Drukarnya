@@ -276,7 +276,12 @@
   }
 
   .product-card__category.tag,
-  .product-card__description { display: none; }
+  .product-card__description:not(.product-card__description--kit) { display: none; }
+
+  .product-card__description--kit {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
 
   .product-card__title {
     font-size: 0.9375rem;

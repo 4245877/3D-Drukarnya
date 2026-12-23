@@ -223,6 +223,24 @@ test('production build generates every product page and the sitemap', async (t) 
       assert.ok(inquiry?.includes('data-telegram-link') && inquiry.includes('data-viber-link'), `${product.sku}: product inquiry must offer both messengers`);
       assert.ok(inquiry.includes('data-contact-copy='), `${product.sku}: Viber must retain the product request copy action`);
       assert.ok(html.includes(`href="${product.orderUrl ?? OLX_URL}"`), `${product.sku}: original OLX route was lost`);
+
+      const rack = product.sku === 'P1' || product.sku === 'P2';
+      assert.equal(inquiry.includes('Підібрати стійку під моє обладнання'), rack, product.sku);
+      assert.equal(inquiry.includes('Потрібен базовий комплект?'), rack, product.sku);
+      assert.equal(inquiry.includes('На OLX є базовий комплект цієї стійки.'), rack, product.sku);
+      assert.equal(drafts[0].includes('базовий / розширений / потрібна порада'), rack, product.sku);
+      if (rack) {
+        assert.equal(product.orderUrl, undefined);
+        assert.ok(inquiry.includes(`href="${OLX_URL}"`));
+        assert.match(product.shortDescription, /^Розширений комплект/);
+        const note = html.indexOf(product.priceNote, html.indexOf('id="product-price"'));
+        const formula = html.indexOf('Розрахунок:');
+        assert.ok(note > 0 && note < formula && formula < html.indexOf('id="product-contact"'), product.sku);
+        assert.match(drafts[0], /Мої пристрої або їхні розміри[\s\S]*Вільне місце або бажана висота[\s\S]*Кріплення/);
+        assert.match(drafts[0], /склад комплекту, ціну й термін виготовлення/);
+      } else {
+        assert.ok(drafts[0].endsWith('Хочу уточнити виконання, кількість, колір і термін виготовлення.'), product.sku);
+      }
     }
   });
 

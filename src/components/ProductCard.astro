@@ -2,6 +2,7 @@
 import ProductPrice from './ProductPrice.astro';
 import type { Product } from '../utils/products';
 import { withBase } from '../utils/products';
+import { offersRackSelection } from '../utils/contact.mjs';
 import { RUSSIAN_PRODUCTS } from '../data/products.ru.mjs';
 import { RUSSIAN_CATEGORIES } from '../data/categories.ru.mjs';
 import { getCategoryByName } from '../data/categories.mjs';
@@ -74,7 +75,9 @@ const priceLabel = isDraft ? (isRu ? 'Ориентировочная цена' :
       <a href={href}>{title}</a>
     </h3>
 
-    <p class="product-card__description">{description}</p>
+    <p class:list={['product-card__description', {
+      'product-card__description--kit': !isRu && offersRackSelection(product.sku),
+    }]}>{description}</p>
 
     {/* Price and CTA share one bottom row — stacking them cost the card
         ~90px of height on columns that are now wide enough to hold both. */}
