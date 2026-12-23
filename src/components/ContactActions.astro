@@ -8,8 +8,9 @@ interface Props {
   message?: string;
   compact?: boolean;
   copyMessage?: boolean;
+  viberLabel?: string;
 }
-const { message = '', compact = false, copyMessage = false } = Astro.props;
+const { message = '', compact = false, copyMessage = false, viberLabel } = Astro.props;
 ---
 
 <div class:list={['contact-actions', { 'contact-actions--compact': compact }]} data-contact-actions>
@@ -18,9 +19,9 @@ const { message = '', compact = false, copyMessage = false } = Astro.props;
       <span class="contact-button__badge"><ContactIcon name="telegram" /></span>
       <span class="contact-button__label">Telegram</span>
     </a>
-    <a class="btn contact-button contact-button--viber" href={VIBER_URL} aria-label="Написати у Viber" aria-controls="viber-support" data-viber-link>
+    <a class="btn contact-button contact-button--viber" href={VIBER_URL} aria-label={viberLabel ?? 'Написати у Viber'} aria-controls="viber-support" data-viber-link>
       <span class="contact-button__badge"><ContactIcon name="viber" /></span>
-      <span class="contact-button__label">Viber</span>
+      <span class="contact-button__label">{viberLabel ?? 'Viber'}</span>
     </a>
   </div>
   {!compact && (

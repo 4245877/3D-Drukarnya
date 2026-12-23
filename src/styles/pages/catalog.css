@@ -154,7 +154,14 @@
 
 .catalog-hero__sla-link:hover { text-decoration-color: currentColor; }
 
-/* Three plain facts, taken from the catalog itself. */
+.catalog-hero__range {
+  max-width: 54ch;
+  margin-top: var(--space-4);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* Catalog totals, taken from the catalog itself. */
 .catalog-hero__facts {
   display: flex;
   flex-wrap: wrap;

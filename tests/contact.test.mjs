@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { TELEGRAM_URL, TELEGRAM_WEB_URL, VIBER_PHONE, VIBER_URL } from '../src/data/site.config.mjs';
-import { productInquiry, telegramChatUrl } from '../src/utils/contact.mjs';
+import { productInquiry, productIntro, rackDevice, rackInquiry, telegramChatUrl } from '../src/utils/contact.mjs';
 
 test('messenger URLs address the seller and preserve Unicode drafts and special characters', () => {
   assert.equal(telegramChatUrl(), TELEGRAM_URL);
@@ -23,6 +23,50 @@ test('messenger URLs address the seller and preserve Unicode drafts and special 
   assert.equal(viber.searchParams.get('number'), VIBER_PHONE);
   assert.equal(VIBER_URL, 'viber://chat?number=%2B380989073072');
   assert.equal(TELEGRAM_WEB_URL, 'https://web.telegram.org/k/#@M4245877');
+});
+
+test('a mixed list skips blank rows and keeps the last device, punctuation and exact dimensions', () => {
+  const message = rackInquiry([
+    rackDevice({ model: '  Lenovo & NAS + #1 ', depth: '100' }),
+    rackDevice({ model: ' ' }),
+    rackDevice({ bySize: true, model: 'ignored', name: 'Комутатор', width: '210,50', height: '28.125', depth: '120', quantity: '2' }),
+  ], ' Залишити місце для кабелів. ', 'default');
+  assert.equal(message, [
+    'Вітаю! Хочу замовити 10-дюймову стійку під своє обладнання.',
+    '1. Lenovo & NAS + #1 — 1 шт.',
+    '2. Комутатор — 210,50 × 28.125 × 120 мм (Ш × В × Г) — 2 шт.',
+    'Побажання — Залишити місце для кабелів.',
+    'Підкажіть, будь ласка, комплектацію, повну вартість і термін виготовлення.',
+  ].join('\n'));
+  assert.equal(new URL(telegramChatUrl(message)).searchParams.get('text'), message);
+});
+
+test('a partial or invalid device prevents a misleading draft, including when other rows are valid', () => {
+  const size = { bySize: true, width: '1', height: '2', depth: '3' };
+  assert.equal(rackDevice(size).text, '1 × 2 × 3 мм (Ш × В × Г) — 1 шт.');
+  assert.deepEqual(rackDevice({ ...size, depth: '' }).errors, { depth: 'Вкажи глибину в мм.' });
+  for (const value of ['', '0', '0,0', '-1', '1e2', '1,2.3', 'abc']) {
+    const invalid = rackDevice({ ...size, width: value });
+    assert.ok(invalid.errors.width);
+    assert.equal(rackInquiry([rackDevice({ model: 'NAS' }), invalid], 'Кабелі', 'default'), '');
+  }
+  for (const quantity of ['', '0', '-1', '1.2', '3,5', '1e2']) {
+    assert.ok(rackDevice({ model: 'NAS', quantity }).errors.quantity);
+  }
+});
+
+test('clearing the list restores the original request, custom product drafts use only its introduction', () => {
+  for (const sku of ['P1', 'P2']) {
+    const product = { title: 'Стійка', sku, url: `https://example.com/products/${sku}/` };
+    const compose = (rows, note = '') => rackInquiry(rows.map(rackDevice), note, productInquiry(product), productIntro(product));
+    assert.equal(compose([{ bySize: true, model: 'inactive' }, { name: 'inactive' }], '  '), productInquiry(product));
+    const message = compose([{ model: 'NAS' }]);
+    assert.ok(message.startsWith(`Вітаю! Цікавить Стійка (артикул ${sku}).\n${product.url}\n1. NAS — 1 шт.\n`));
+    assert.doesNotMatch(message, /…|базовий|Побажання/);
+    assert.match(compose([], 'Потрібна полиця'), /Побажання — Потрібна полиця/);
+    const long = compose(Array.from({ length: 200 }, () => ({ model: 'NAS' })));
+    assert.match(long, /\n200\. NAS — 1 шт\.\n/);
+  }
 });
 
 const source = await readFile(new URL('../src/scripts/contacts.ts', import.meta.url), 'utf8');
@@ -92,6 +136,17 @@ test('copy succeeds without sending a message', async () => {
   assert.equal(copied, ui.button.dataset.contactCopy);
   assert.equal(ui.manual.hidden, true);
   assert.match(ui.status.textContent, /Скопійовано/);
+});
+
+test('a pending clipboard request does not report success or select a later edit', async () => {
+  for (const denied of [true, false]) {
+    const ui = setup({ writeText: async () => { if (denied) throw new Error('Denied'); } });
+    const pending = ui.button.handlers.click();
+    ui.button.dataset.contactCopy = 'Новий запит';
+    await pending;
+    assert.equal(ui.status.textContent, '');
+    assert.equal(ui.manual.hidden, true);
+  }
 });
 
 test('denied or unavailable clipboard exposes selected text for manual copying', async () => {

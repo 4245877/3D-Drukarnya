@@ -38,12 +38,17 @@ export function initContacts() {
       const group = button.closest('[data-contact-actions]');
       const status = group?.querySelector<HTMLElement>('[data-contact-status]');
       const manual = group?.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-contact-manual]');
+      const text = button.dataset.contactCopy;
+      if (!text) return;
       try {
         if (!navigator.clipboard) throw new Error('Clipboard unavailable');
-        await navigator.clipboard.writeText(button.dataset.contactCopy ?? '');
+        await navigator.clipboard.writeText(text);
+        // The buyer may have edited the draft while a permission prompt was open.
+        if (text !== button.dataset.contactCopy) return;
         if (manual) manual.hidden = true;
         if (status) status.textContent = button.dataset.contactCopySuccess ?? 'Скопійовано. Встав у повідомлення в обраному месенджері.';
       } catch {
+        if (text !== button.dataset.contactCopy) return;
         if (manual) {
           manual.hidden = false;
           manual.focus();

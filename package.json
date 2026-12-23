@@ -36,6 +36,9 @@
     "zod": "^4.6.7"
   },
   "overrides": {
-    "http-cache-semantics": "$http-cache-semantics"
+    "http-cache-semantics": "$http-cache-semantics",
+    "svgo@4.1.0": {
+      "css-select": "^7.0.0"
+    }
   }
 }

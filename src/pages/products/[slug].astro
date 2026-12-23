@@ -7,6 +7,7 @@ import ProductCard from '../../components/ProductCard.astro';
 import ProductGallery from '../../components/ProductGallery.astro';
 import ProductPrice from '../../components/ProductPrice.astro';
 import ContactActions from '../../components/ContactActions.astro';
+import RackSelection from '../../components/RackSelection.astro';
 import ContactIcon from '../../components/ContactIcon.astro';
 import { offersRackSelection, productInquiry } from '../../utils/contact.mjs';
 import { getCategoryByName } from '../../data/categories.mjs';
@@ -75,7 +76,7 @@ const ogImage = imageUrls[0] ?? '';
 
 const productUrl = absoluteUrl(`products/${product.slug}/`);
 const rackSelection = offersRackSelection(product.sku);
-const inquiryMessage = productInquiry({ title: product.title, sku: product.sku, url: productUrl });
+const inquiryProduct = { title: product.title, sku: product.sku, url: productUrl };
 const catalogUrl = absoluteUrl('');
 const olxUrl = OLX_URL;
 
@@ -446,13 +447,15 @@ const structuredData = graph([
               </h2>
               {rackSelection ? (
                 <>
-                  <p class="product-buy__cta-note">Потрібен базовий комплект? Напиши, які пристрої хочеш розмістити.</p>
-                  <p class="product-buy__cta-note">Відкрий запит у Telegram або скопіюй його для Viber. Додай моделі чи розміри пристроїв — підберемо висоту й розрахуємо вартість.</p>
+                  <p class="product-buy__cta-note">Потрібен базовий комплект? Додай моделі чи розміри пристроїв або напиши нам одразу. Підберемо висоту й розрахуємо вартість.</p>
+                  <RackSelection product={inquiryProduct} />
                 </>
               ) : (
-                <p class="product-buy__cta-note">Запит про цей товар уже готовий: відкрий Telegram або скопіюй його для Viber. Виконання й деталі замовлення зручно погодити там само.</p>
+                <>
+                  <p class="product-buy__cta-note">Запит про цей товар уже готовий: відкрий Telegram або скопіюй його для Viber. Виконання й деталі замовлення зручно погодити там само.</p>
+                  <ContactActions message={productInquiry(inquiryProduct)} copyMessage />
+                </>
               )}
-              <ContactActions message={inquiryMessage} copyMessage />
               <a
                 class="contact-marketplace"
                 href={orderHref}

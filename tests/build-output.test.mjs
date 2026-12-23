@@ -225,6 +225,7 @@ test('production build generates every product page and the sitemap', async (t) 
       assert.ok(html.includes(`href="${product.orderUrl ?? OLX_URL}"`), `${product.sku}: original OLX route was lost`);
 
       const rack = product.sku === 'P1' || product.sku === 'P2';
+      assert.equal(inquiry.includes('data-rack-selection'), rack, product.sku);
       assert.equal(inquiry.includes('Підібрати стійку під моє обладнання'), rack, product.sku);
       assert.equal(inquiry.includes('Потрібен базовий комплект?'), rack, product.sku);
       assert.equal(inquiry.includes('На OLX є базовий комплект цієї стійки.'), rack, product.sku);
@@ -247,6 +248,10 @@ test('production build generates every product page and the sitemap', async (t) 
   await t.test('the home hero leads with the rack and the animated portrait stays on 404', async () => {
     const html = await readFile(path.join(distDir, 'index.html'), 'utf8');
     const hero = html.match(/<section class="catalog-hero[\s\S]*?<\/section>/)?.[0] ?? '';
+    assert.match(hero, /btn--primary[^>]*href="#order-title"[^>]*>Підібрати стійку/);
+    assert.match(hero, /btn--secondary[^>]*href="#catalog-title"[^>]*>Переглянути каталог/);
+    assert.equal(html.match(/\sdata-rack-selection(?=[\s=>])/g)?.length, 1);
+    assert.match(html, /id="order-title"[\s\S]+data-rack-selection[\s\S]+data-contact-copy="Вітаю!/);
     assert.ok(hero.includes('catalog-hero__rack'), 'the server rack is a mandatory part of the hero');
     assert.ok(!html.includes('class="portrait"'), 'the home page must not render the portrait');
     assert.ok(!/\sstyle="/.test(hero), 'style attributes would break the strict-CSP readiness');

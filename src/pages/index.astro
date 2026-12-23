@@ -7,7 +7,7 @@ import rackLedC from '../assets/hero/rack-led-c.svg?url';
 import rackSheen from '../assets/hero/rack-sheen.svg?url';
 import ProductCard from '../components/ProductCard.astro';
 import SlaPreview from '../components/SlaPreview.astro';
-import ContactActions from '../components/ContactActions.astro';
+import RackSelection from '../components/RackSelection.astro';
 import { CATEGORIES } from '../data/categories.mjs';
 import { FAQ_ITEMS } from '../data/faq';
 import { OLX_URL, SITE_NAME } from '../data/site.config.mjs';
@@ -124,29 +124,27 @@ const structuredData = graph([
 
       <div class="container catalog-hero__inner">
         <div class="catalog-hero__left">
-          <p class="catalog-hero__eyebrow">10" server rack · HomeLab · NAS</p>
+          <p class="catalog-hero__eyebrow">HomeLab · NAS · 3D-друк у Києві</p>
 
           <h1 class="catalog-hero__title">
-            <span class="highlight">10-дюймові</span> серверні стійки та кріплення для HomeLab
+            <span class="highlight">10-дюймові</span> серверні стійки під твоє обладнання
           </h1>
 
           <p class="catalog-hero__subtitle">
-            Підберемо висоту й комплектацію стійки під твоє обладнання.
-            У каталозі також є NAS-корпуси, кріплення для mini-PC, Raspberry Pi й мережевого
-            обладнання та аксесуари для робочого місця. Виготовлення на замовлення
-            в Києві, доставка по Україні.
+            Додай моделі пристроїв або їхні розміри. Підберемо стійку й кріплення
+            та розрахуємо вартість до друку.
           </p>
 
           <div class="catalog-hero__actions">
-            <a class="btn btn--primary btn--lg" href="#catalog-title">Переглянути каталог</a>
-            <a class="btn btn--secondary btn--lg" href="#order-title">Як замовити</a>
+            <a class="btn btn--primary btn--lg" href="#order-title" data-rack-start>Підібрати стійку</a>
+            <a class="btn btn--secondary btn--lg" href="#catalog-title">Переглянути каталог</a>
             <a class="catalog-hero__sla-link" href={href('sla/')}>SLA-друк смолою →</a>
           </div>
 
+          <p class="catalog-hero__range">Також друкуємо NAS-корпуси, полиці й кріплення для mini-PC. Доставка по Україні.</p>
           <ul class="catalog-hero__facts" role="list">
             <li class="catalog-hero__fact"><strong>{products.length}</strong> виробів у каталозі</li>
             <li class="catalog-hero__fact"><strong>{CATEGORIES.length}</strong> розділи</li>
-            <li class="catalog-hero__fact"><strong>Київ</strong> доставка по Україні</li>
           </ul>
         </div>
 
@@ -429,14 +427,10 @@ const structuredData = graph([
         <div class="catalog-order__intro">
           <h2 id="order-title">Як замовити</h2>
           <p>
-            Ще не обрав стійку? Надішли моделі пристроїв або їхні розміри.
-            Допоможемо підібрати висоту й комплектацію.
+            Додай пристрої, які хочеш розмістити в стійці. Висоту й комплектацію підберемо разом.
+            Уже обрав виріб? Можеш одразу написати нам його артикул.
           </p>
-          <p>
-            Уже обрав виріб? Напиши в Telegram або Viber. Вкажи артикул, кількість,
-            колір і потрібне виконання. За потреби додай матеріал.
-          </p>
-          <ContactActions message="Вітаю! Хочу замовити виріб із каталогу TANMEK." />
+          <RackSelection />
           <a class="contact-marketplace" href={olxUrl} target="_blank" rel="noopener noreferrer">
             Або замовити через OLX ↗
           </a>
