@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
 import { buildProductOffer } from '../src/utils/product-offer.mjs';
 
 const options = {url: 'https://example.com/product/', name: 'Base version', description: 'Printed parts only'};
@@ -22,4 +23,15 @@ test('exact prices retain confirmed stock status and never invent an expiry', ()
   assert.equal(offer.price, 500);
   assert.equal(offer.availability, 'https://schema.org/InStock');
   assert.equal(offer.priceValidUntil, undefined);
+});
+test('no further product publishes an Offer while its commercial permission is pending', async () => {
+  // These twelve already had one when the permissions were reviewed and await
+  // the owner's decision. The list may shrink, never grow.
+  const awaitingDecision = ['P17', 'P18', 'P19', 'P20', 'P24', 'P25', 'P27', 'P30', 'P31', 'P33', 'P34', 'P38'];
+  const directory = new URL('../src/data/products/', import.meta.url);
+  for (const name of await readdir(directory)) {
+    const product = JSON.parse(await readFile(new URL(name, directory), 'utf8'));
+    if (product.commercialRightsStatus !== 'permission_required') continue;
+    if (buildProductOffer(product, options)) assert.ok(awaitingDecision.includes(product.sku), product.sku);
+  }
 });

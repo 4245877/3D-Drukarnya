@@ -48,7 +48,12 @@ try {
     const node = ld.find((item) => item['@type'] === 'Product');
     assert.ok(node, draft.sku);
     assert.equal(node.offers, undefined, draft.sku);
-    assert.equal(node.weight?.value, draft.weightGrams, draft.sku);
+    // Only a finished part's weight is a weight; a slicer's material use is not.
+    const weight = draft.weightIsMaterialUse ? undefined : draft.weightGrams;
+    assert.equal(node.weight?.value, weight, draft.sku);
+    assert.equal(node.additionalProperty?.find(({ name }) => name === 'Вага')?.value, weight, draft.sku);
+    assert.equal(html.includes('<dt>Вага</dt>'), weight !== undefined, draft.sku);
+    assert.equal(html.includes('Орієнтовна витрата матеріалу'), Boolean(draft.weightIsMaterialUse), draft.sku);
     assert.equal(node.image.length, draft.images.length, draft.sku);
     for (const image of draft.images) {
       assert.ok(html.includes(escape(image)), `${draft.sku}: missing gallery image ${image}`);

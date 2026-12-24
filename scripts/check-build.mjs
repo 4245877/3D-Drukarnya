@@ -525,24 +525,43 @@ export async function checkBuild() {
     }
 
     // Physical weight appears only when the target product has a known weight.
-    // Benchmark weights must never leak into visible facts or JSON-LD.
-    const visibleWeights = [...html.matchAll(/<dt>(?:Вага|Вес)<\/dt>\s*<dd>([^<]*)<\/dd>/g)].map(
-      (match) => normalizeText(match[1]).replace(/\D/g, ''),
-    );
+    // Neither benchmark weights nor the slicer's material use may be published
+    // as one, on the page or in JSON-LD.
+    const visibleGrams = (label) =>
+      [...html.matchAll(new RegExp(`<dt>${label}</dt>\\s*<dd>([^<]*)</dd>`, 'g'))].map(
+        (match) => normalizeText(match[1]).replace(/\D/g, ''),
+      );
+    const visibleWeights = visibleGrams('(?:Вага|Вес)');
+    const visibleMaterialUse = visibleGrams('Орієнтовна витрата матеріалу');
+    const weightProperties = (node.additionalProperty ?? []).filter(({ name }) => name === 'Вага');
+
+    if (product.weightGrams === undefined || product.weightIsMaterialUse) {
+      check(node.weight === undefined && weightProperties.length === 0,
+        where('the weight is unknown but JSON-LD publishes one'));
+      check(visibleWeights.length === 0, where(`the weight is unknown but page shows ${JSON.stringify(visibleWeights)}`));
+    }
+    if (product.weightIsMaterialUse) {
+      check(
+        visibleMaterialUse.length > 0 &&
+          visibleMaterialUse.every((value) => value === String(product.weightGrams)),
+        where(`visible material use ${JSON.stringify(visibleMaterialUse)} != ${product.weightGrams}`),
+      );
+    } else {
+      check(visibleMaterialUse.length === 0, where('page shows a material use that the data does not mark'));
+    }
 
     if (product.weightGrams === undefined) {
-      check(node.weight === undefined, where('no weightGrams in data but JSON-LD publishes a weight'));
-      check(visibleWeights.length === 0, where(`no weightGrams in data but page shows ${JSON.stringify(visibleWeights)}`));
       if (product.pricingProfile) {
         check(html.includes('Попередня ціна за аналогічним виробом.'),
           where('benchmark price must be labelled as provisional'));
       }
-    } else {
-      const weightNode = node.weight;
-      check(
-        weightNode?.value === product.weightGrams && weightNode?.unitCode === 'GRM',
-        where(`JSON-LD weight ${JSON.stringify(weightNode)} != ${product.weightGrams} g`),
-      );
+    } else if (!product.weightIsMaterialUse) {
+      for (const weightNode of [node.weight, weightProperties[0]]) {
+        check(
+          weightNode?.value === product.weightGrams && weightNode?.unitCode === 'GRM',
+          where(`JSON-LD weight ${JSON.stringify(weightNode)} != ${product.weightGrams} g`),
+        );
+      }
       check(
         visibleWeights.length > 0 &&
           visibleWeights.every((value) => value === String(product.weightGrams)),

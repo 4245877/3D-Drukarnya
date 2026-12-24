@@ -286,15 +286,20 @@ export const productSchema = z.strictObject({
   license: nonEmptyString.optional(),
   licenseUrl: absoluteHttpsUrl('licenseUrl').optional(),
   attributionRequired: z.boolean().default(false),
-  // Printed weight of this product in grams, taken from the original
-  // model page. Required for every product except the SKUs listed in
-  // WEIGHT_PENDING_SKUS below; never estimated here.
+  // Grams this product is priced by, taken from the original model page.
+  // Required for every product except the SKUs listed in
+  // WEIGHT_PENDING_SKUS above; never estimated here.
   weightGrams: z
     .number('weightGrams must be a number')
     .refine((value) => Number.isFinite(value) && value > 0, {
       message: 'weightGrams must be a finite positive number',
     })
     .optional(),
+  // True when weightGrams is the material use a slicer calculated for the
+  // print profile, not the weight of a finished part. The price formula stays
+  // the same; the page names the number for what it is, and JSON-LD publishes
+  // no weight. Remove it only once a finished part has been weighed.
+  weightIsMaterialUse: z.boolean().default(false),
   // Reviewed manufacturing class; without a known weight this selects a
   // provisional catalog benchmark. It does not invent a physical weight.
   pricingProfile: z.enum(PRICING_PROFILE_IDS).optional(),
@@ -344,6 +349,13 @@ export const productSchema = z.strictObject({
     }
   }
   if (product.weightGrams === undefined) {
+    if (product.weightIsMaterialUse) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['weightIsMaterialUse'],
+        message: 'weightIsMaterialUse describes weightGrams, which is missing',
+      });
+    }
     // Unknown physical weights remain explicit, even when benchmark pricing
     // makes it possible to calculate a provisional starting price.
     if (product.publicationStatus !== 'draft' && !WEIGHT_PENDING_SKUS.has(product.sku)) {

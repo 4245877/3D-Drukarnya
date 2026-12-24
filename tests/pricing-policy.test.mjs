@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { computeCatalogPrice, REVIEWED_PRICING_SKUS } from '../src/data/pricing.config.mjs';
+import { fileURLToPath } from 'node:url';
+import {
+  computeCatalogPrice,
+  OWNER_PRICED_SKUS,
+  REVIEWED_PRICING_SKUS,
+} from '../src/data/pricing.config.mjs';
 import { productSchema } from '../src/data/product.schema.mjs';
 
 const load = async (sku) => JSON.parse(await readFile(
@@ -17,6 +23,34 @@ test('all ten audited prices are calculated, without inventing target weights', 
     assert.equal(product.priceType, 'from', sku);
     assert.equal(product.price, computeCatalogPrice(product), sku);
     assert.equal(productSchema.safeParse(product).success, true, sku);
+  }
+});
+
+test('a price that nothing calculates is set by the owner or stays unconfirmed', async () => {
+  // No recorded source: `prices:check` cannot vouch for these numbers, so they
+  // must not change unnoticed. Once the owner confirms one, move its SKU.
+  const unconfirmed = { P7: 200, P10: 1600, P14: 1700, P16: 3500, P38: 120, P39: 800 };
+  const files = await readdir(new URL('../src/data/products/', import.meta.url));
+  const products = await Promise.all(files.map((name) => load(name.replace(/^product-(\d+)\.json$/, 'P$1'))));
+  const notCalculated = products.filter((product) => computeCatalogPrice(product) === undefined);
+
+  assert.deepEqual(
+    Object.fromEntries(notCalculated
+      .filter(({ sku }) => !OWNER_PRICED_SKUS.has(sku))
+      .map(({ sku, price }) => [sku, price])),
+    unconfirmed,
+  );
+  assert.deepEqual(
+    new Set(notCalculated.map(({ sku }) => sku).filter((sku) => !(sku in unconfirmed))),
+    OWNER_PRICED_SKUS,
+  );
+
+  const report = execFileSync(process.execPath, [
+    fileURLToPath(new URL('../scripts/recalculate-prices.mjs', import.meta.url)), '--check',
+  ], { encoding: 'utf8' });
+  const awaiting = report.slice(report.indexOf('No recorded source'), report.indexOf('OK:'));
+  for (const [sku, price] of Object.entries(unconfirmed)) {
+    assert.ok(awaiting.includes(`${sku} ${price} ₴`), `${sku} is not reported as unconfirmed`);
   }
 });
 

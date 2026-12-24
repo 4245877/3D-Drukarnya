@@ -157,11 +157,16 @@ const warningDefaultTitle = (level: 'notice' | 'critical') =>
   level === 'critical' ? 'Важливе попередження щодо безпеки' : 'Що варто врахувати';
 
 // Only the target product's known weight is published as a physical fact.
-// A benchmark is explained as provisional pricing, never as measured weight.
+// A benchmark is explained as provisional pricing, never as measured weight,
+// and a slicer's material use is named as such instead of as a weight.
 const weightLabel =
   product.weightGrams === undefined
     ? undefined
     : `${new Intl.NumberFormat('uk-UA').format(product.weightGrams)} г`;
+const weightFact = weightLabel
+  ? { label: product.weightIsMaterialUse ? 'Орієнтовна витрата матеріалу' : 'Вага', value: weightLabel }
+  : null;
+const publishedWeight = product.weightIsMaterialUse ? undefined : product.weightGrams;
 const ratePerGramLabel = new Intl.NumberFormat('uk-UA', {
   minimumFractionDigits: 0,
   maximumFractionDigits: 2,
@@ -180,7 +185,7 @@ const priceNotes = rackSelection
 
 const productFacts = [
   { label: 'Артикул', value: product.sku },
-  weightLabel ? { label: 'Вага', value: weightLabel } : null,
+  weightFact,
   product.material ? { label: 'Матеріал', value: product.material } : null,
   product.leadTime ? { label: 'Термін виготовлення', value: product.leadTime } : null,
   product.category ? { label: 'Категорія', value: product.category } : null,
@@ -198,7 +203,7 @@ const hasFacts = productFacts.length > 0;
 // item is this" with at most three short facts; the full table lives in the
 // #product-details section so the buy panel stays scannable.
 const keyFacts = [
-  weightLabel ? { label: 'Вага', value: weightLabel } : null,
+  weightFact,
   product.material ? { label: 'Матеріал', value: product.material } : null,
   product.leadTime ? { label: 'Термін', value: product.leadTime } : null,
 ].filter((item): item is { label: string; value: string } => Boolean(item));
@@ -223,17 +228,16 @@ const pageSections = [
 // Public attribution is intentionally separate from internal rights-review
 // statuses. Only factual author/source/license metadata is rendered here;
 // commercialRightsStatus and photoRightsStatus never affect this page.
-const hasAttribution = Boolean(
-  product.author || product.sourceUrl || product.license || product.licenseUrl,
-);
+// The note under the facts speaks of an author, so it needs a named one.
+const hasAttribution = Boolean(product.author);
 
 const additionalProperties = [
-  product.weightGrams === undefined
+  publishedWeight === undefined
     ? null
     : {
         '@type': 'PropertyValue',
         name: 'Вага',
-        value: product.weightGrams,
+        value: publishedWeight,
         unitCode: 'GRM',
       },
   product.material
@@ -297,11 +301,11 @@ const structuredData = graph([
       category: product.category,
       material: product.material,
       weight:
-        product.weightGrams === undefined
+        publishedWeight === undefined
           ? undefined
           : {
               '@type': 'QuantitativeValue',
-              value: product.weightGrams,
+              value: publishedWeight,
               unitCode: 'GRM',
             },
       brand: {
@@ -643,7 +647,8 @@ const structuredData = graph([
               {hasAttribution && (
                 <p class="product-specs__note">
                   Авторство вихідної моделі та умови її ліцензії збережені.
-                  Посилання на джерело веде до оригінальної публікації автора.
+                  {product.sourceUrl &&
+                    ' Посилання на джерело веде до оригінальної публікації автора.'}
                 </p>
               )}
             </section>

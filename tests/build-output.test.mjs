@@ -265,6 +265,17 @@ test('production build generates every product page and the sitemap', async (t) 
     }
   });
 
+  await t.test('the attribution note names only what the page shows', async () => {
+    const kept = 'Авторство вихідної моделі та умови її ліцензії збережені.';
+    const source = ' Посилання на джерело веде до оригінальної публікації автора.';
+    for (const product of products) {
+      const html = await readFile(path.join(distDir, 'products', product.slug, 'index.html'), 'utf8');
+      const note = html.match(/<p class="product-specs__note">\s*(Авторство[^<]*?)\s*<\/p>/)?.[1];
+      assert.equal(note, product.author ? kept + (product.sourceUrl ? source : '') : undefined, product.sku);
+      assert.equal(html.includes('>Джерело</dt>'), Boolean(product.sourceUrl), product.sku);
+    }
+  });
+
   await t.test('the home hero leads with the rack and the animated portrait stays on 404', async () => {
     const html = await readFile(path.join(distDir, 'index.html'), 'utf8');
     const hero = html.match(/<section class="catalog-hero[\s\S]*?<\/section>/)?.[0] ?? '';

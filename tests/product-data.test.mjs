@@ -249,6 +249,19 @@ test('P40-P49 retain author attribution and approved model and photo rights', as
   }
 });
 
+test('products sold under attribution name the author and link the source and licence', async () => {
+  const products = (await loadEntries())
+    .map(({ data }) => data)
+    .filter((product) => product.commercialRightsStatus === 'attribution_required');
+
+  assert.ok(products.length > 0);
+  for (const product of products) {
+    for (const field of ['attributionRequired', 'author', 'sourceUrl', 'license', 'licenseUrl']) {
+      assert.ok(product[field], `${product.sku}: ${field} is missing`);
+    }
+  }
+});
+
 test('slugs are unique and never become empty after normalization', async () => {
   const entries = await loadEntries();
   const slugs = entries.map(({ data }) => data.slug);
@@ -299,6 +312,24 @@ test('every product stores a positive weight unless its SKU is pending', async (
       `${source}: weightGrams ${data.weightGrams} is not a finite positive number`,
     );
   }
+});
+
+test('a slicer\'s material use is marked as such and keeps its number and price', async () => {
+  // [grams, price]. These cards describe the number by its print profile:
+  // plates, filament length or print time. None of these parts was weighed.
+  const expected = {
+    P13: [410, 1025], P15: [486, 1215], P17: [638, 1595], P18: [369, 923],
+    P19: [30, 75], P20: [79, 198], P24: [79, 198], P25: [88, 220], P27: [223, 558],
+    P50: [1537, 3843], P51: [414, 1035], P52: [1525, 3813], P53: [1140, 2850],
+  };
+  const marked = (await loadEntries())
+    .map(({ data }) => data)
+    .filter((product) => product.weightIsMaterialUse);
+
+  assert.deepEqual(
+    Object.fromEntries(marked.map(({ sku, weightGrams, price }) => [sku, [weightGrams, price]])),
+    expected,
+  );
 });
 
 test('every calculated price follows the shared weight/benchmark policy', async () => {
@@ -390,6 +421,7 @@ test('the schema rejects broken products', () => {
   rejects({ weightGrams: -5 }, 'negative weightGrams');
   rejects({ weightGrams: '40' }, 'string weightGrams');
   rejects({ weightGrams: Number.NaN }, 'NaN weightGrams');
+  rejects({ weightIsMaterialUse: 'true' }, 'string weightIsMaterialUse');
   rejects({ images: [] }, 'empty images array');
   rejects({ images: ['javascript:alert(1)'] }, 'javascript: image');
   rejects({ images: ['data:image/png;base64,AAAA'] }, 'data: image');
@@ -399,6 +431,20 @@ test('the schema rejects broken products', () => {
   rejects({ variants: [] }, 'empty variants array');
   rejects({ variants: [{ name: 'A' }] }, 'variant without description');
   rejects({ variants: [{ name: 'A', description: 'B', extra: true }] }, 'variant with unknown key');
+});
+
+test('material use needs its grams and does not change the price', () => {
+  assert.equal(productSchema.safeParse({ ...validProduct, weightIsMaterialUse: true }).success, true);
+
+  const draft = {
+    ...validProduct,
+    weightGrams: undefined,
+    publicationStatus: 'draft',
+    draftReasons: ['Not weighed yet.'],
+    publishOffer: false,
+  };
+  assert.equal(productSchema.safeParse(draft).success, true);
+  assert.equal(productSchema.safeParse({ ...draft, weightIsMaterialUse: true }).success, false);
 });
 
 test('the schema accepts a per-product OLX order URL without requiring one', () => {

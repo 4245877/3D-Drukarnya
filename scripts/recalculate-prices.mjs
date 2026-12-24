@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Recomputes prices using the shared weight/benchmark policy. Edit the rate,
 // weight or pricingProfile, run this script, then review the diff. Reviewed
-// products without a weight participate too; only unreviewed legacy prices
-// remain pending. No writes happen until the entire candidate catalog validates.
+// products without a weight participate too. Prices that nothing can calculate
+// are listed apart, because a passing check says nothing about them.
+// No writes happen until the entire candidate catalog validates.
 //
 // Usage:
 //   npm run prices:recalculate          rewrite stale prices
@@ -13,11 +14,13 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import {
+  OWNER_PRICED_SKUS,
   PRICE_PER_GRAM_UAH,
   computeCatalogPrice,
   getPricingProfile,
 } from '../src/data/pricing.config.mjs';
 import { validateProductCollection } from '../src/data/product.schema.mjs';
+import { buildProductOffer } from '../src/utils/product-offer.mjs';
 
 const productsDir = fileURLToPath(new URL('../src/data/products/', import.meta.url));
 const checkOnly = process.argv.includes('--check');
@@ -39,8 +42,16 @@ if (fileNames.length === 0) {
 const problems = [];
 /** @type {string[]} */
 const changes = [];
+/** SKUs whose price is calculated below, by what it is calculated from. */
+const calculated = {
+  weight: /** @type {string[]} */ ([]),
+  materialUse: /** @type {string[]} */ ([]),
+  benchmark: /** @type {string[]} */ ([]),
+};
 /** @type {string[]} */
-const pending = [];
+const ownerPriced = [];
+/** @type {string[]} */
+const unconfirmed = [];
 /** @type {Array<{ filePath: string, data: Record<string, unknown> }>} */
 const writes = [];
 /** @type {Array<{ source: string, data: unknown }>} */
@@ -70,19 +81,29 @@ for (const fileName of fileNames) {
   }
 
   if (expected === undefined) {
-    pending.push(`${fileName} (${data.sku}): no weight or reviewed profile, ${data.publicationStatus === 'draft' ? 'draft guide' : 'legacy'} price ${data.price} ₴ retained`);
+    if (OWNER_PRICED_SKUS.has(data.sku)) {
+      ownerPriced.push(`${data.sku} ${data.price} ₴`);
+    } else {
+      const kind = data.publicationStatus === 'draft' ? 'draft guide'
+        : data.priceType === 'from' ? 'starting price' : 'exact price';
+      const offer = buildProductOffer(data, { url: '' }) ? ', published as an Offer' : '';
+      unconfirmed.push(`${data.sku} ${data.price} ₴ — ${kind}${offer}`);
+    }
     continue;
   }
+  const basis = data.weightGrams === undefined ? 'benchmark'
+    : data.weightIsMaterialUse ? 'materialUse' : 'weight';
+  calculated[basis].push(data.sku);
   if (data.price === expected) {
     continue;
   }
 
   const profile = data.pricingProfile === undefined ? undefined : getPricingProfile(data.pricingProfile);
-  const basis = data.weightGrams === undefined
+  const formula = data.weightGrams === undefined
     ? `benchmark ${profile.reference.sku}, ${data.pricingProfile}`
     : `${data.weightGrams} g × ${PRICE_PER_GRAM_UAH}`;
   changes.push(
-    `${fileName} (${data.sku}): ${data.price} → ${expected} ₴  [${basis}` +
+    `${fileName} (${data.sku}): ${data.price} → ${expected} ₴  [${formula}` +
       `${profile?.extraWorkUah ? ` + ${profile.extraWorkUah} ₴ extra work` : ''}]`,
   );
 
@@ -114,21 +135,25 @@ if (!checkOnly) {
   }
 }
 
-console.log(`Rate: ${PRICE_PER_GRAM_UAH} ₴ per gram (src/data/pricing.config.mjs)`);
+const priced = Object.values(calculated).flat().length;
 
-if (pending.length > 0) {
-  console.log(`
-${pending.length} product(s) still awaiting a weight and pricing review:`);
-  for (const item of pending) {
-    console.log(`  ${item}`);
-  }
-  console.log('');
-}
+console.log(`Rate: ${PRICE_PER_GRAM_UAH} ₴ per gram (src/data/pricing.config.mjs)
 
-const priced = fileNames.length - pending.length;
+Calculated and checked here (${priced}):
+  by stored weight (${calculated.weight.length}): ${calculated.weight.join(', ')}
+  by the slicer's material use (${calculated.materialUse.length}): ${calculated.materialUse.join(', ')}
+  by a comparable part, PRICING-AUDIT.md (${calculated.benchmark.length}): ${calculated.benchmark.join(', ')}
+
+Set by the owner, docs/CATALOG-PUBLICATION-2026-10-04.md, not checked here (${ownerPriced.length}):
+  ${ownerPriced.join(', ')}
+
+No recorded source, awaiting confirmation (${unconfirmed.length}):
+  ${unconfirmed.join('\n  ')}
+`);
 
 if (changes.length === 0) {
-  console.log(`OK: all ${priced} calculated product price(s) match the weight/benchmark policy.`);
+  console.log(`OK: all ${priced} calculated price(s) match the policy.` +
+    ` The other ${ownerPriced.length + unconfirmed.length} are not covered by this check.`);
   process.exit(0);
 }
 
