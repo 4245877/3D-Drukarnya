@@ -40,6 +40,7 @@ export function initContacts() {
       const manual = group?.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-contact-manual]');
       const text = button.dataset.contactCopy;
       if (!text) return;
+      const focused = document.activeElement;
       try {
         if (!navigator.clipboard) throw new Error('Clipboard unavailable');
         await navigator.clipboard.writeText(text);
@@ -51,10 +52,13 @@ export function initContacts() {
         if (text !== button.dataset.contactCopy) return;
         if (manual) {
           manual.hidden = false;
-          manual.focus();
-          manual.select();
+          // A buyer who is already back in a field keeps the focus.
+          if (document.activeElement === focused) {
+            manual.focus();
+            manual.select();
+          }
         }
-        if (status) status.textContent = 'Скопіюй виділений текст вручну.';
+        if (status) status.textContent = 'Скопіюй текст вручну.';
       }
     });
   });

@@ -209,6 +209,7 @@ const structuredData = graph([
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const text = compose();
+      const focused = document.activeElement;
       let copied = true;
       try {
         if (!navigator.clipboard) throw new Error('Clipboard unavailable');
@@ -222,14 +223,16 @@ const structuredData = graph([
         status.textContent = 'Текст скопійовано. Запит ще не надіслано: відкрий обраний месенджер і встав текст у чат.';
         return;
       }
-      status.textContent = 'Автоматичне копіювання не вдалося. Скопіюй виділений текст вручну й встав у чат.';
+      status.textContent = 'Автоматичне копіювання не вдалося. Скопіюй текст запиту вручну й встав у чат.';
       preview.open = true;
       // The text cannot take the focus until it has begun to unfold, and
-      // without the focus the keyboard would copy nothing.
+      // without the focus the keyboard would copy nothing. A buyer who is back
+      // in a field by then keeps the focus, or the next keys would be lost.
       const select = (frames: number) => {
+        if (text !== compose() || document.activeElement !== focused) return;
         message.focus();
         message.select();
-        if (frames && document.activeElement !== message && text === compose()) requestAnimationFrame(() => select(frames - 1));
+        if (frames && document.activeElement !== message) requestAnimationFrame(() => select(frames - 1));
       };
       select(20);
     });

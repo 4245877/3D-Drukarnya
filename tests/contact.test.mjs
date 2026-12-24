@@ -124,6 +124,14 @@ test('a Telegram link holds the draft only while it is being followed', async ()
   }
   handlers.auxclick({ button: 2 });
   assert.equal(link.href, TELEGRAM_URL, 'the context menu gets the plain chat');
+  // A busy page takes a press, an edit and another press before the timers.
+  handlers.click({ button: 0 });
+  draft = 'Кількість: 7 шт.';
+  handlers.click({ button: 0 });
+  assert.equal(new URL(link.href).searchParams.get('text'), draft);
+  settle();
+  assert.equal(link.href, TELEGRAM_URL, 'the draft before an edit stays in the link');
+  handlers.click({ button: 0 });
   draft = '';
   handlers.click({ button: 0 });
   assert.equal(link.href, TELEGRAM_URL, 'without a draft the link stays as it is');
@@ -204,6 +212,17 @@ test('a pending clipboard request does not report success or select a later edit
     assert.equal(ui.status.textContent, '');
     assert.equal(ui.manual.hidden, true);
   }
+});
+
+test('a late refusal shows the text but leaves the focus to a buyer who is back in a field', async () => {
+  const ui = setup({ writeText: async () => { throw new Error('Denied'); } });
+  const pending = ui.button.handlers.click();
+  ui.link.focus();
+  await pending;
+  assert.equal(ui.activeElement, ui.link);
+  assert.equal(ui.manual.hidden, false);
+  assert.equal(ui.manual.selected, false, 'select() takes the focus as well');
+  assert.match(ui.status.textContent, /вручну/);
 });
 
 test('denied or unavailable clipboard exposes selected text for manual copying', async () => {

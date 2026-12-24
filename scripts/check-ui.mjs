@@ -376,7 +376,65 @@ try {
       const text = document.querySelector('[data-sla-message]');
       return document.activeElement === text && text.value.includes('Кількість: 7 шт.') && text.selectionStart === 0 && text.selectionEnd === text.value.length;
     }, null, { timeout: 5000 });
+    // A buyer who is back in the field before that keeps the focus and the keys.
+    for (const edit of [false, true]) {
+      await go(buyer, 'sla/');
+      await buyer.locator('#sla-quantity').fill('2');
+      await buyer.locator('[data-sla-copy]').click();
+      await buyer.waitForFunction(() => window.copying);
+      const [refused, unfolded] = await buyer.evaluate(async (edit) => {
+        const quantity = document.querySelector('#sla-quantity');
+        window.copying.refused(); window.copying = undefined;
+        for (let i = 0; i < 20; i++) await Promise.resolve(); // The answer is handled, no frame has passed.
+        const answered = document.querySelector('[data-sla-status]').textContent, { open } = document.querySelector('.sla-message-preview');
+        quantity.focus();
+        if (edit) { quantity.value = '7'; quantity.dispatchEvent(new Event('input', { bubbles: true })); }
+        return [answered, open];
+      }, edit);
+      assert.match(refused, /не вдалося.*вручну/); assert.equal(unfolded, true);
+      await buyer.waitForTimeout(400);
+      assert.equal(await buyer.evaluate(() => document.activeElement.id), 'sla-quantity', edit ? 'an edit is interrupted' : 'the focus is taken back');
+      await buyer.keyboard.press('End'); await buyer.keyboard.type('5');
+      assert.equal(await buyer.locator('#sla-quantity').inputValue(), edit ? '75' : '25');
+    }
     await buyer.emulateMedia({ reducedMotion: 'reduce' });
+    // The same when the refusal itself is late, on both forms.
+    for (const [route, form, button, field] of [
+      ['sla/', '[data-sla-form]', '[data-sla-copy]', '[name=size]'],
+      ['', '[data-rack-selection]', '[data-contact-copy]', '[name=model]'],
+    ]) {
+      await go(buyer, route);
+      await buyer.locator(`${form} ${field}`).first().fill('A');
+      await buyer.locator(`${form} ${button}`).click();
+      await buyer.locator(`${form} ${field}`).first().click();
+      await copy('refused');
+      await buyer.waitForTimeout(100);
+      await buyer.keyboard.press('End'); await buyer.keyboard.type('B');
+      assert.equal(await buyer.locator(`${form} ${field}`).first().inputValue(), 'AB', `${route || 'home'}: the keys are lost`);
+    }
+  });
+
+  await scenario('quick repeated presses: each opens its own text, the address at rest holds none (SLA, rack)', async () => {
+    for (const [route, form] of [['sla/', '[data-sla-form]'], ['', '[data-rack-selection]']]) {
+      await go(buyer, route);
+      const link = buyer.locator(`${form} [data-telegram-link]`);
+      if (!route) await buyer.locator(`${form} [name=model]`).first().fill('NAS');
+      await buyer.locator(`${form} [name=quantity]`).first().fill('2');
+      // One task stands for a busy page: no timer runs between the presses.
+      const followed = await link.evaluate((link, form) => {
+        const quantity = document.querySelector(`${form} [name=quantity]`), addresses = [];
+        link.addEventListener('click', (event) => { event.preventDefault(); addresses.push(link.href); });
+        for (const value of ['2', '2', '7', '3']) {
+          quantity.value = value;
+          quantity.dispatchEvent(new Event('input', { bubbles: true }));
+          link.click();
+        }
+        return addresses;
+      }, form);
+      assert.deepEqual(followed.map((url) => draftIn(url).match(/(\d+) шт/)[1]), ['2', '2', '7', '3']);
+      await buyer.waitForTimeout(100);
+      assert.equal(await link.getAttribute('href'), chat, `${route || 'home'}: the buyer's text stays in the link`);
+    }
   });
 
   await scenario('rack request: a changed quantity without a device is asked about, never dropped (home, P1, P2)', async () => {

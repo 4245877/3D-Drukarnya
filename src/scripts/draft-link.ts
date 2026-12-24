@@ -8,14 +8,19 @@ import { telegramChatUrl } from '../utils/contact.mjs';
  * '' to follow the link as it is; it may also cancel the event.
  */
 export function draftOnFollow(link: HTMLAnchorElement, prepare: (event: MouseEvent) => string) {
+  let rest = () => {};
   const follow = (event: MouseEvent) => {
+    // On a busy page the next press comes before the timer of the last one:
+    // the draft it left must be neither followed nor taken for the resting address.
+    rest();
     const draft = prepare(event);
     if (!draft) return;
     const resting = link.href;
     link.href = telegramChatUrl(draft);
     const followed = link.href;
+    rest = () => { if (link.href === followed) link.href = resting; };
     // The browser reads the address right after this event.
-    setTimeout(() => { if (link.href === followed) link.href = resting; }, 0);
+    setTimeout(rest, 0);
   };
   link.addEventListener('click', follow);
   link.addEventListener('auxclick', (event) => { if (event.button === 1) follow(event); });
