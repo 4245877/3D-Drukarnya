@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { TELEGRAM_URL, TELEGRAM_WEB_URL, VIBER_PHONE, VIBER_URL } from '../src/data/site.config.mjs';
-import { productInquiry, productIntro, rackDevice, rackInquiry, telegramChatUrl } from '../src/utils/contact.mjs';
+import { fitsDraftLink, productInquiry, productIntro, rackDevice, rackInquiry, slaInquiry, telegramChatUrl } from '../src/utils/contact.mjs';
 
 test('messenger URLs address the seller and preserve Unicode drafts and special characters', () => {
   assert.equal(telegramChatUrl(), TELEGRAM_URL);
@@ -55,6 +55,41 @@ test('a partial or invalid device prevents a misleading draft, including when ot
   }
 });
 
+test('a row with a changed amount never vanishes: the missing device is asked for', () => {
+  const nas = rackDevice({ model: 'NAS' });
+  assert.match(rackInquiry([nas, rackDevice({ quantity: ' 1 ' })], '', 'default'), /\n1\. NAS — 1 шт\.\n(?!2\.)/);
+  for (const quantity of ['2', '', '0', '1.5', 'x']) {
+    const unnamed = rackDevice({ model: ' ', quantity });
+    assert.ok(unnamed.errors.model, `amount "${quantity}"`);
+    const unmeasured = rackDevice({ bySize: true, quantity });
+    for (const size of ['width', 'height', 'depth']) assert.ok(unmeasured.errors[size], `amount "${quantity}": ${size}`);
+    for (const row of [unnamed, unmeasured]) {
+      assert.equal('quantity' in row.errors, quantity !== '2', `amount "${quantity}"`);
+      assert.equal(rackInquiry([nas, row], 'Кабелі', 'default'), '', `amount "${quantity}" is lost`);
+      assert.equal(rackInquiry([row], '', 'default'), '', `amount "${quantity}" alone is lost`);
+    }
+  }
+});
+
+test('an SLA request keeps the exact words and names what is still open', () => {
+  const request = slaInquiry({ model: ' https://example.com/m?a=1&b=2#part ', size: '50,5 мм', quantity: 10000, purpose: 'Рядок 1\nРядок 2 & A+B #3' });
+  assert.match(request, /\nМодель: https:\/\/example\.com\/m\?a=1&b=2#part\nБажаний розмір: 50,5 мм\nКількість: 10000 шт\.\nПризначення та побажання: Рядок 1\nРядок 2 & A\+B #3\n/);
+  assert.equal(new URL(telegramChatUrl(request)).searchParams.get('text'), request);
+  assert.match(slaInquiry({ quantity: 1 }), /\nМодель: спосіб передачі[^\n]*\nБажаний розмір: потрібно уточнити\nКількість: 1 шт\.\nЧи підходить/);
+});
+
+test('the encoded length decides whether a link carries the draft', () => {
+  // t.me refuses a path with a query longer than 4096 bytes.
+  const accepted = (text) => telegramChatUrl(text).length <= 'https://t.me'.length + 4096;
+  for (let length = 0; length <= 1500; length += 10) {
+    const text = 'Ш'.repeat(length);
+    assert.ok(!fitsDraftLink(text) || accepted(text), `${length} letters open an error page`);
+  }
+  assert.equal(fitsDraftLink('Ш'.repeat(1500)), false);
+  assert.equal(fitsDraftLink('W'.repeat(1500)), true, 'Latin letters take a sixth of that room');
+  assert.equal(fitsDraftLink(slaInquiry({ model: 'https://www.printables.com/model/123456-dragon', size: 'Висота 50 мм', quantity: 3, purpose: 'Мініатюра під фарбування, важливо зберегти дрібні написи' })), true);
+});
+
 test('clearing the list restores the original request, custom product drafts use only its introduction', () => {
   for (const sku of ['P1', 'P2']) {
     const product = { title: 'Стійка', sku, url: `https://example.com/products/${sku}/` };
@@ -69,8 +104,30 @@ test('clearing the list restores the original request, custom product drafts use
   }
 });
 
-const source = await readFile(new URL('../src/scripts/contacts.ts', import.meta.url), 'utf8');
-const runtime = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const transpile = async (file) => ts.transpileModule(await readFile(new URL(`../src/scripts/${file}`, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const runtime = await transpile('contacts.ts');
+
+test('a Telegram link holds the draft only while it is being followed', async () => {
+  const exports = {}, timers = [], handlers = {};
+  runInNewContext(await transpile('draft-link.ts'), { exports, require: () => ({ telegramChatUrl }), setTimeout: (run) => timers.push(run) });
+  const link = { href: TELEGRAM_URL, addEventListener: (name, handler) => { handlers[name] = handler; } };
+  let draft = 'Кількість: 2 шт.';
+  exports.draftOnFollow(link, () => draft);
+  const settle = () => timers.splice(0).forEach((run) => run());
+  for (const [name, button] of [['click', 0], ['auxclick', 1]]) {
+    handlers[name]({ button });
+    assert.equal(new URL(link.href).searchParams.get('text'), draft, name);
+    // A double click must not take the draft for the address to come back to.
+    handlers[name]({ button });
+    settle();
+    assert.equal(link.href, TELEGRAM_URL, name);
+  }
+  handlers.auxclick({ button: 2 });
+  assert.equal(link.href, TELEGRAM_URL, 'the context menu gets the plain chat');
+  draft = '';
+  handlers.click({ button: 0 });
+  assert.equal(link.href, TELEGRAM_URL, 'without a draft the link stays as it is');
+});
 
 // Exercise event behavior without an installed messenger, browser or clipboard.
 function setup(clipboard = { writeText: async () => {} }) {

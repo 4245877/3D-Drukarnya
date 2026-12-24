@@ -28,6 +28,7 @@ const { message = '', compact = false, copyMessage = false, viberLabel } = Astro
     <div class="contact-actions__tools">
       {copyMessage && message && <button class="contact-copy" type="button" data-contact-copy={message} hidden>Скопіювати запит</button>}
       <a class="contact-browser" href={TELEGRAM_WEB_URL} target="_blank" rel="noopener noreferrer">Telegram у браузері ↗</a>
+      <slot />
     </div>
   )}
   {copyMessage && message && (

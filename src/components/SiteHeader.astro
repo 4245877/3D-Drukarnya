@@ -70,24 +70,24 @@ const currentOf = (link: string) => (currentPath === link ? 'page' : isActive(li
       <span></span><span></span><span></span>
     </button>
 
-    <noscript>
-      <details class="site-header__native-menu">
-        <summary aria-label={copy.openMenu}>
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
-            <path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-          </svg>
-        </summary>
-        <nav class="site-header__drawer site-header__drawer--native" aria-label={copy.mobileNavigation}>
-          <a class="site-header__drawer-link" href={links[0].href} aria-current={currentOf(links[0].href)}>{links[0].label}</a>
-          {categoryLinks.map((link) => (
-            <a class="site-header__drawer-link site-header__drawer-link--sub" href={link.href} aria-current={currentOf(link.href)}>{link.label}</a>
-          ))}
-          {links.slice(1).map((link) => (
-            <a class="site-header__drawer-link" href={link.href} aria-current={currentOf(link.href)}>{link.label}</a>
-          ))}
-        </nav>
-      </details>
-    </noscript>
+    {/* Works until the script below puts the burger in its place, and for good
+        if the script never arrives. The icon draws the same three bars. */}
+    <details class="site-header__native-menu">
+      <summary aria-label={copy.openMenu}>
+        <svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" focusable="false">
+          <path d="M1 4h20M1 11h20M1 18h20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </summary>
+      <nav class="site-header__drawer site-header__drawer--native" aria-label={copy.mobileNavigation}>
+        <a class="site-header__drawer-link" href={links[0].href} aria-current={currentOf(links[0].href)}>{links[0].label}</a>
+        {categoryLinks.map((link) => (
+          <a class="site-header__drawer-link site-header__drawer-link--sub" href={link.href} aria-current={currentOf(link.href)}>{link.label}</a>
+        ))}
+        {links.slice(1).map((link) => (
+          <a class="site-header__drawer-link" href={link.href} aria-current={currentOf(link.href)}>{link.label}</a>
+        ))}
+      </nav>
+    </details>
   </div>
 
   <nav
@@ -139,7 +139,13 @@ const currentOf = (link: string) => (currentPath === link ? 'page' : isActive(li
       if (isOpen() && !drawer.contains(target) && !burger.contains(target)) setOpen(false);
     });
 
-    // Only expose the enhanced control after its handlers are attached.
+    // Only expose the enhanced control after its handlers are attached. A menu
+    // the visitor has already opened stays open, and the focus stays on it.
+    const native = document.querySelector<HTMLDetailsElement>('.site-header__native-menu');
+    const focused = native?.contains(document.activeElement);
     burger.hidden = false;
+    if (native?.open) setOpen(true);
+    native?.remove();
+    if (focused) burger.focus();
   }
 </script>

@@ -82,6 +82,19 @@ function contrast(a, b) {
   const x = luminance(a), y = luminance(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
+// Messenger links are followed for real, but answered here: nothing is sent.
+async function answerChats(context) {
+  await context.route('https://t.me/**', (route) => route.fulfill({ contentType: 'text/plain', body: 'QA navigation intercepted; no message sent.' }));
+}
+async function openedBy(page, act) {
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), act()]);
+  // Not the load event: a background tab may never report one.
+  await tab.waitForURL('https://t.me/**', { waitUntil: 'commit' });
+  const url = tab.url();
+  await tab.close();
+  return url;
+}
+const draftIn = (url) => new URL(url).searchParams.get('text');
 async function scrollToElement(page, selector) {
   const target = page.locator(selector).first();
   await target.scrollIntoViewIfNeeded();
@@ -219,7 +232,7 @@ try {
     assert.equal(url.href.startsWith('https://t.me/M4245877?'), true);
     const text = url.searchParams.get('text');
     assert.ok(text.includes(product.title) && text.includes(`артикул ${product.sku}`) && text.includes('https://4245877.github.io/3D-Drukarnya/products/'));
-    await context.route('https://t.me/**', (route) => route.fulfill({ contentType: 'text/plain', body: 'QA navigation intercepted; no message sent.' }));
+    await answerChats(context);
     const popupPromise = page.waitForEvent('popup'); await link.click();
     const popup = await popupPromise; await popup.waitForLoadState();
     assert.equal(new URL(popup.url()).searchParams.get('text'), text); await popup.close();
@@ -268,7 +281,7 @@ try {
     await page.locator('#sla-size').fill('Висота 50 мм');
     await page.locator('#sla-quantity').fill('3');
     await page.locator('#sla-purpose').fill('Мініатюра під фарбування + дрібні написи');
-    const draft = new URL(await page.locator('[data-sla-form] [data-telegram-link]').getAttribute('href')).searchParams.get('text');
+    const draft = await page.locator('[data-sla-message]').inputValue();
     assert.ok(draft.includes('50 мм') && draft.includes('3 шт.') && draft.includes('?x=1&y=2') && draft.includes('Мініатюра'));
     await page.locator('[data-sla-copy]').click();
     assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n'), draft);
@@ -294,6 +307,154 @@ try {
     assert.equal(await fallback.locator('[data-sla-message]').evaluate((el) => el.selectionEnd === el.value.length && el.selectionStart === 0), true);
   });
   await denied.close();
+
+  // The clipboard of these scenarios answers only when the test tells it to.
+  const orders = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  await answerChats(orders);
+  await orders.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text) => new Promise((copied, refused) => { window.copying = { text, copied, refused }; }) } }));
+  const buyer = observe(await orders.newPage());
+  const chat = 'https://t.me/M4245877';
+  await scenario('SLA request: a broken field opens, shows and copies nothing; the bounds give one text', async () => {
+    const tabs = [];
+    orders.on('page', (tab) => tabs.push(tab));
+    await go(buyer, 'sla/');
+    const link = buyer.locator('[data-sla-form] [data-telegram-link]');
+    const preview = buyer.locator('[data-sla-message]');
+    const ways = {
+      mouse: () => link.click(),
+      keyboard: async () => { await link.focus(); await buyer.keyboard.press('Enter'); },
+      'middle button': () => link.click({ button: 'middle' }),
+    };
+    for (const [field, value] of [['model', 'wrong'], ['quantity', '0'], ['quantity', ''], ['quantity', '1.5'], ['quantity', '10001']]) {
+      const input = buyer.locator(`#sla-${field}`), valid = await input.inputValue(), label = `${field} "${value}"`;
+      await input.fill(value);
+      assert.equal(await preview.inputValue(), '', `${label} is shown as a request`);
+      for (const [way, follow] of Object.entries(ways)) {
+        await follow();
+        assert.equal(await buyer.evaluate(() => document.activeElement.id), `sla-${field}`, `${label}, ${way}: the field is not pointed out`);
+      }
+      // The context menu copies and opens the address as it is at rest.
+      assert.equal(await link.getAttribute('href'), chat, `${label} is left in the link`);
+      await buyer.locator('[data-sla-copy]').click();
+      assert.equal(await buyer.evaluate(() => window.copying), undefined, `${label} is copied`);
+      await input.fill(valid);
+    }
+    for (const quantity of ['1', '10000']) {
+      await buyer.locator('#sla-quantity').fill(quantity);
+      const text = await preview.inputValue();
+      assert.ok(text.includes(`\nКількість: ${quantity} шт.\n`), text);
+      for (const [way, follow] of Object.entries(ways)) assert.equal(draftIn(await openedBy(buyer, follow)), text, `${quantity}, ${way}`);
+      assert.equal(await link.getAttribute('href'), chat);
+    }
+    await buyer.locator('#sla-quantity').fill('');
+    assert.equal(await openedBy(buyer, () => buyer.locator('[data-sla-form] a', { hasText: 'Написати без запиту' }).click()), chat);
+    assert.equal(tabs.length, 7, 'a broken request opened a chat');
+  });
+
+  await scenario('late clipboard answer: an edited SLA request keeps its status, text and focus', async () => {
+    const copy = async (answer) => {
+      await buyer.waitForFunction(() => window.copying);
+      await buyer.evaluate((answer) => { window.copying[answer](); window.copying = undefined; }, answer);
+    };
+    for (const answer of ['copied', 'refused']) {
+      await go(buyer, 'sla/');
+      await buyer.locator('#sla-quantity').fill('2');
+      await buyer.locator('[data-sla-copy]').click();
+      await buyer.locator('#sla-quantity').fill('7');
+      const status = await buyer.locator('[data-sla-status]').textContent();
+      await copy(answer);
+      await buyer.waitForTimeout(100);
+      assert.equal(await buyer.locator('[data-sla-status]').textContent(), status, `the old text was ${answer}`);
+      assert.equal(await buyer.locator('.sla-message-preview').getAttribute('open'), null);
+      assert.equal(await buyer.evaluate(() => document.activeElement.id), 'sla-quantity');
+    }
+    // The text of a real refusal unfolds first, and only then takes the focus.
+    await buyer.emulateMedia({ reducedMotion: 'no-preference' });
+    await buyer.locator('#sla-quantity').press('Enter');
+    await copy('refused');
+    await buyer.waitForFunction(() => {
+      const text = document.querySelector('[data-sla-message]');
+      return document.activeElement === text && text.value.includes('Кількість: 7 шт.') && text.selectionStart === 0 && text.selectionEnd === text.value.length;
+    }, null, { timeout: 5000 });
+    await buyer.emulateMedia({ reducedMotion: 'reduce' });
+  });
+
+  await scenario('rack request: a changed quantity without a device is asked about, never dropped (home, P1, P2)', async () => {
+    const second = JSON.parse(await readFile(new URL('../src/data/products/product-2.json', import.meta.url), 'utf8'));
+    for (const item of [null, product, second]) {
+      await go(buyer, item ? `products/${item.slug}/` : '');
+      const rack = buyer.locator('[data-rack-selection]');
+      const row = rack.locator('fieldset').nth(1);
+      const request = () => rack.evaluate((el) => ({ text: el.querySelector('[data-contact-copy]').dataset.contactCopy, blocked: el.querySelector('[data-contact-actions]').inert }));
+      if (item) await rack.locator('[data-rack-toggle]').click();
+      await rack.locator('[name=model]').first().fill('NAS');
+      await rack.locator('[data-add]').click();
+      assert.match((await request()).text, /\n1\. NAS — 1 шт\.\n(?!2\.)/, 'an untouched row is no device');
+      for (const quantity of ['2', '', '0']) {
+        await row.locator('[name=quantity]').fill(quantity);
+        assert.deepEqual(await request(), { text: '', blocked: true }, `${item?.sku ?? 'home'}: quantity "${quantity}" is dropped`);
+        assert.equal(await row.locator('[name=model]').getAttribute('aria-invalid'), 'true');
+      }
+      await row.locator('[name=quantity]').fill('2');
+      await row.locator('[name=bySize]').check();
+      assert.equal((await request()).blocked, true);
+      for (const [side, size] of Object.entries({ width: '210,50', height: '28.125', depth: '120' })) await row.locator(`[name=${side}]`).fill(size);
+      const { text } = await request();
+      assert.match(text, /\n1\. NAS — 1 шт\.\n2\. 210,50 × 28\.125 × 120 мм \(Ш × В × Г\) — 2 шт\.\n/);
+      if (item) assert.ok(text.includes(`артикул ${item.sku}`) && text.includes(`/products/${item.slug}/`), text);
+      assert.equal(draftIn(await openedBy(buyer, () => rack.locator('[data-telegram-link]').click())), text);
+      await rack.locator('[data-remove]').first().click();
+      assert.match((await request()).text, /\n1\. 210,50 [^\n]* — 2 шт\.\n(?!2\.)/, 'the rest is numbered again');
+      assert.equal(await rack.locator('[name=name]').evaluate((el) => el === document.activeElement), true);
+    }
+  });
+
+  await scenario('long request: a plain chat, a hint and the whole text to copy; a short one keeps every character', async () => {
+    const exact = 'Рядок 1\nРядок 2 & A+B #3 https://example.com/?a=1&b=2';
+    for (const [route, form, field, hint, long] of [
+      ['sla/', '[data-sla-form]', '#sla-purpose', '[data-sla-status]', 'Ш'.repeat(1500)],
+      ['', '[data-rack-selection]', '[data-wishes]', '[data-hint]', 'Ш'.repeat(700)],
+    ]) {
+      await go(buyer, route);
+      const link = buyer.locator(`${form} [data-telegram-link]`);
+      const copied = async () => {
+        await buyer.locator(form).locator('[data-sla-copy], [data-contact-copy]').click();
+        return buyer.evaluate(() => window.copying.text);
+      };
+      await buyer.locator(field).fill(long);
+      assert.equal(await openedBy(buyer, () => link.click()), chat, `${route || 'home'}: t.me refuses such a link`);
+      assert.match(await buyer.locator(hint).textContent(), /довгий\. Скопіюй його повністю/);
+      assert.ok((await copied()).includes(long));
+      await buyer.locator(field).fill(exact);
+      const text = await copied();
+      assert.ok(text.includes(exact));
+      assert.equal(draftIn(await openedBy(buyer, () => link.click())), text);
+      assert.equal(await link.getAttribute('href'), chat);
+    }
+  });
+  await orders.close();
+
+  await scenario('modules unavailable: SLA contacts and native menu work; their scripts leave no duplicates', async () => {
+    const cut = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    await answerChats(cut);
+    await cut.route('**/_astro/*.js', (route) => route.abort());
+    const plain = await cut.newPage(); // Not observed: its refused modules are errors on purpose.
+    await go(plain, 'sla/');
+    const contact = plain.locator('#sla-order [data-telegram-link]:visible');
+    const menu = plain.locator('.site-header__native-menu');
+    assert.equal(await contact.count(), 1, 'no way to order');
+    assert.equal(await menu.isVisible(), true, 'no navigation');
+    assert.equal(await plain.locator('.site-header__burger').isVisible(), false);
+    assert.equal(draftIn(await openedBy(plain, () => contact.click())), 'Вітаю! Хочу замовити SLA-друк.');
+    await menu.locator('summary').click();
+    assert.equal(await menu.locator('nav a:visible').count(), 6);
+    await cut.unroute('**/_astro/*.js');
+    await go(plain, 'sla/');
+    assert.equal(await plain.locator('.site-header__burger').isVisible(), true);
+    assert.equal(await contact.count(), 1);
+    assert.equal(await plain.locator('.site-header__native-menu, [data-sla-basic]').count(), 0);
+    await cut.close();
+  });
 
   const animated = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const motion = observe(await animated.newPage());
@@ -639,7 +800,7 @@ try {
     assert.match(await native.locator('#contacts details').textContent(), /380.*98.*907.*30.*72/);
     await noOverflow(native, 'no JS product');
     await go(native, 'sla/');
-    assert.equal(await native.locator('noscript [data-telegram-link]').isVisible(), true);
+    assert.equal(await native.locator('[data-sla-basic] [data-telegram-link]').isVisible(), true);
     assert.equal(await native.locator('[data-sla-form]').isVisible(), false);
     await go(native, '404.html');
     assert.equal(await native.locator('.portrait__base').isVisible(), true);

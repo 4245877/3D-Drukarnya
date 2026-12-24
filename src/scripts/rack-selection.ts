@@ -1,4 +1,5 @@
-import { rackDevice, rackInquiry, telegramChatUrl } from '../utils/contact.mjs';
+import { fitsDraftLink, rackDevice, rackInquiry, telegramChatUrl } from '../utils/contact.mjs';
+import { draftOnFollow } from './draft-link';
 
 export function initRackSelection(root: HTMLElement) {
   const editor = root.querySelector<HTMLElement>('[data-rack-editor]')!;
@@ -54,8 +55,7 @@ export function initRackSelection(root: HTMLElement) {
     const devices = editor.hidden ? [] : Array.from(list.querySelectorAll('fieldset'), readDevice);
     const text = rackInquiry(devices, editor.hidden ? '' : wishes.value, fallback, root.dataset.intro);
     const custom = text !== fallback;
-    // Large drafts are safer to paste directly, without passing them through a deep link.
-    const long = custom && text.length > 1000;
+    const long = custom && !fitsDraftLink(text);
     draft = custom && !long ? text : '';
     preview.hidden = !text || !custom;
     message.textContent = text;
@@ -69,19 +69,12 @@ export function initRackSelection(root: HTMLElement) {
       ? 'Виправ позначені поля або видали незаповнений пристрій, щоб підготувати запит.'
       : long
         ? 'Запит довгий. Скопіюй його повністю, відкрий Telegram або Viber і встав текст у чат.'
-        : 'Telegram відкриє чернетку. Для Viber спочатку скопіюй запит, потім встав його в чат.';
+        : 'Telegram відкриє чернетку. Для Viber і Telegram у браузері спочатку скопіюй запит, потім встав його в чат.';
     if (hint.textContent !== instruction) hint.textContent = instruction;
     hint.hidden = false;
   }
 
-  // Keep buyer data out of links until an explicit activation, including a middle click.
-  function openDraft() {
-    if (!draft) return;
-    telegram.href = telegramChatUrl(draft);
-    setTimeout(() => { telegram.href = copy.dataset.contactCopy === fallback ? defaultLink : chat; }, 0);
-  }
-  telegram.addEventListener('click', openDraft);
-  telegram.addEventListener('auxclick', (event) => { if (event.button === 1) openDraft(); });
+  draftOnFollow(telegram, () => draft);
 
   function addDevice() {
     const row = template.content.querySelector('fieldset')!.cloneNode(true) as HTMLFieldSetElement;
