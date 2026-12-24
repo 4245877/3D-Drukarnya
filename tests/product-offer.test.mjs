@@ -24,14 +24,20 @@ test('exact prices retain confirmed stock status and never invent an expiry', ()
   assert.equal(offer.availability, 'https://schema.org/InStock');
   assert.equal(offer.priceValidUntil, undefined);
 });
-test('no further product publishes an Offer while its commercial permission is pending', async () => {
-  // These twelve already had one when the permissions were reviewed and await
-  // the owner's decision. The list may shrink, never grow.
-  const awaitingDecision = ['P17', 'P18', 'P19', 'P20', 'P24', 'P25', 'P27', 'P30', 'P31', 'P33', 'P34', 'P38'];
+test('no further product publishes an Offer while its commercial permission is unconfirmed', async () => {
+  // These already had one when the permissions were reviewed and await the
+  // owner's decision; being listed proves no permission. The list may shrink,
+  // never grow.
+  const awaitingDecision = [
+    // review_required, which is also what a missing status means
+    'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'P11', 'P12', 'P13', 'P15',
+    // permission_required
+    'P17', 'P18', 'P19', 'P20', 'P24', 'P25', 'P27', 'P30', 'P31', 'P33', 'P34', 'P38',
+  ];
   const directory = new URL('../src/data/products/', import.meta.url);
   for (const name of await readdir(directory)) {
     const product = JSON.parse(await readFile(new URL(name, directory), 'utf8'));
-    if (product.commercialRightsStatus !== 'permission_required') continue;
+    if (['approved', 'attribution_required'].includes(product.commercialRightsStatus)) continue;
     if (buildProductOffer(product, options)) assert.ok(awaitingDecision.includes(product.sku), product.sku);
   }
 });
