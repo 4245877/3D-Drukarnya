@@ -56,7 +56,8 @@ try {
     if (draft.images.length > 1) {
       assert.equal([...html.matchAll(/data-gallery-thumb(?:\s|>)/g)].length, draft.images.length, draft.sku);
     }
-    const main = html.match(/<img[^>]*src="([^"]+)"[^>]*data-gallery-main-image/);
+    // The photo itself shows a lighter copy; its link keeps the original.
+    const main = html.match(/<a[^>]*href="([^"]+)"[^>]*data-gallery-open/);
     assert.ok(main, `${draft.sku}: no cover`);
     const expectedCover = draft.images[0].startsWith('https:') ? draft.images[0] :
       `${SITE_ORIGIN}${BASE_PATH}${draft.images[0].replace(/^\/+/, '')}`;

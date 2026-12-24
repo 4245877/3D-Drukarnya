@@ -25,6 +25,7 @@ const output = path.resolve(process.env.TANMEK_UI_OUTPUT || `.contact-qa.tmp/${e
 await mkdir(output, { recursive: true });
 const product = JSON.parse(await readFile(new URL('../src/data/products/product-1.json', import.meta.url), 'utf8'));
 const { CATEGORIES } = await import('../src/data/categories.mjs');
+const { photoSources } = await import('../src/utils/photo-sources.mjs');
 const productRoute = `products/${product.slug}/`;
 const categoryRoute = `catalog/${CATEGORIES[0].slug}/`;
 const routes = ['', 'catalog/', categoryRoute, productRoute, 'sla/', '404.html', 'guides/10-inch-vs-19-inch-rack/'];
@@ -534,6 +535,87 @@ try {
     await imagePage.locator('[data-gallery-thumb]').nth(1).click();
     await imagePage.waitForFunction(() => { const image = document.querySelector('[data-gallery-main-image]'); return image.complete && image.naturalWidth > 0 && !image.src.endsWith('product-placeholder.svg'); });
     await images.close();
+  });
+
+  await scenario('product photos: originals wait for the zoom, a late photo never replaces the last choice', async () => {
+    const heavy = JSON.parse(await readFile(new URL('../src/data/products/product-40.json', import.meta.url), 'utf8'));
+    const photos = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    const gallery = observe(await photos.newPage());
+    const originals = [];
+    // A small stand-in: the request matters here, not its ten megabytes.
+    const body = await readFile(new URL('../public/images/products/p42/pi-zero-2w-case-top-preview.png', import.meta.url));
+    for (const original of heavy.images) await photos.route(original, (route) => {
+      originals.push(original);
+      return route.fulfill({ contentType: 'image/png', body });
+    });
+    const shown = () => gallery.locator('[data-gallery-main-image], [data-gallery-dialog-image]').evaluateAll((images) => images.map((image) => image.naturalWidth > 0 && image.currentSrc));
+    const zoomShows = (src) => gallery.waitForFunction((src) => { const image = document.querySelector('[data-gallery-dialog-image]'); return image.complete && image.currentSrc === src; }, src);
+    await go(gallery, `products/${heavy.slug}/`);
+    await gallery.locator('[data-gallery-thumb]').nth(1).click();
+    await gallery.waitForFunction(() => !document.querySelector('[data-gallery-pending]'));
+    assert.deepEqual(originals, [], 'originals requested before the zoom');
+    await gallery.locator('[data-gallery-open]').click();
+    await zoomShows(heavy.images[1]);
+    assert.deepEqual(originals, [heavy.images[1]], 'the zoom needs exactly one original');
+
+    let answer;
+    const late = new Promise((resolve) => { answer = resolve; });
+    await photos.route(product.images[1], async (route) => { await late; await route.continue(); });
+    await gallery.goto(new URL(productRoute, base).href, { waitUntil: 'domcontentloaded' });
+    await gallery.waitForFunction(() => document.querySelector('[data-gallery-initialized]') && document.querySelector('[data-gallery-main-image]').naturalWidth > 0);
+    await gallery.locator('[data-gallery-thumb]').nth(1).click();
+    await gallery.locator('[data-gallery-open]').click();
+    await zoomShows(product.images[0]);
+    assert.deepEqual(await shown(), [product.images[0], product.images[0]], 'the previous photo stays until the next one is ready');
+    await gallery.keyboard.press('ArrowRight'); await gallery.keyboard.press('ArrowRight');
+    await zoomShows(product.images[3]);
+    const answered = gallery.waitForResponse(product.images[1]);
+    answer(); await (await answered).finished(); await gallery.waitForTimeout(300);
+    assert.deepEqual(await shown(), [product.images[3], product.images[3]]);
+    assert.equal(await gallery.locator('[data-gallery-current]').textContent(), '4');
+    assert.equal(await gallery.locator('[data-gallery-thumb]').nth(3).getAttribute('aria-current'), 'true');
+    assert.match(await gallery.locator('[data-gallery-main-image]').getAttribute('alt'), / 4$/);
+    await photos.close();
+  });
+
+  await scenario('zoomed photo: whole in the window, the original takes the room of its copy, a small photo keeps its size', async () => {
+    const [mixed, portrait] = await Promise.all([31, 39].map(async (n) => JSON.parse(await readFile(new URL(`../src/data/products/product-${n}.json`, import.meta.url), 'utf8'))));
+    const zoom = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+    const gallery = observe(await zoom.newPage());
+    let answer, late;
+    const holdOriginals = () => { late = new Promise((resolve) => { answer = resolve; }); };
+    for (const original of mixed.images) await zoom.route(original, async (route) => { await late; await route.continue(); });
+    // The real portrait is 2268×4032; only its proportions matter here.
+    for (const original of portrait.images) await zoom.route(original, async (route) => { await late; await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="2268" height="4032"/>' }); });
+    const room = async (file) => {
+      await gallery.waitForFunction((file) => { const image = document.querySelector('[data-gallery-dialog-image]'); return image.complete && image.naturalWidth > 0 && image.currentSrc === file; }, file);
+      return gallery.locator('[data-gallery-dialog-image]').evaluate((image) => {
+        const dialog = image.closest('dialog'), padding = parseFloat(getComputedStyle(dialog).paddingTop);
+        return { width: image.offsetWidth, height: image.offsetHeight, fits: image.offsetWidth <= dialog.clientWidth - 2 * padding && image.offsetHeight <= dialog.clientHeight - 2 * padding, full: image.offsetHeight === dialog.clientHeight - 2 * padding };
+      });
+    };
+    const zoomed = async (item, index) => {
+      const copy = await room(photoSources(item.images[index]).frame.src);
+      answer();
+      assert.deepEqual(await room(item.images[index]), copy, `${item.sku}#${index + 1} moved when its original arrived`);
+      assert.ok(copy.fits, `${item.sku}#${index + 1} is cut off`);
+      holdOriginals();
+      return copy;
+    };
+    holdOriginals();
+    await go(gallery, `products/${mixed.slug}/`);
+    await gallery.locator('[data-gallery-open]').click();
+    const small = { width: 976, height: 732, fits: true, full: false };
+    assert.deepEqual(await zoomed(mixed, 0), small);
+    await gallery.keyboard.press('ArrowRight');
+    assert.ok((await zoomed(mixed, 1)).full, 'a copy that may be reduced gets the whole window');
+    await gallery.keyboard.press('ArrowLeft'); answer();
+    assert.deepEqual(await room(mixed.images[0]), small, 'a small photo after a large one');
+    holdOriginals();
+    await go(gallery, `products/${portrait.slug}/`);
+    await gallery.locator('[data-gallery-open]').click();
+    assert.ok((await zoomed(portrait, 0)).full, 'the portrait uses the whole height');
+    await zoom.close();
   });
 
   const noJs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 844 } });

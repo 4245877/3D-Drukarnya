@@ -16,6 +16,7 @@ import { STATIC_ROUTE_PATHS } from '../src/data/routes.mjs';
 import { INDEXNOW_KEY } from '../src/data/site.config.mjs';
 import { selectCatalogProducts } from '../src/data/publication.mjs';
 import { productInquiry } from '../src/utils/contact.mjs';
+import { photoSources } from '../src/utils/photo-sources.mjs';
 import { TELEGRAM_URL, TELEGRAM_WEB_URL, VIBER_URL, VIBER_DOWNLOAD_URL, VIBER_PHONE_LABEL, OLX_URL } from '../src/data/site.config.mjs';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -41,6 +42,27 @@ async function loadProducts() {
   );
 }
 
+/** Files of a draft's own photos that a public page gives away. */
+function leakedPhotos(html, draft, published) {
+  const shared = new Set(published.flatMap(({ images }) => images));
+  return draft.images
+    .filter((image) => image.startsWith('https:') && !shared.has(image))
+    // Links and metadata would name the original, a card its lighter copy.
+    .flatMap((image) => [image, photoSources(image).card.src])
+    .filter((file) => html.includes(file));
+}
+
+test('a leaked draft photo is noticed both as the original and as its light copy', () => {
+  const photo = 'https://media.printables.com/media/prints/1/images/2_ab/private.jpg';
+  const copy = photoSources(photo).card.src;
+  const draft = { images: [photo] };
+  assert.deepEqual(leakedPhotos(`<a href="${photo}">`, draft, []), [photo]);
+  assert.deepEqual(leakedPhotos(`<img src="${copy}">`, draft, []), [copy]);
+  assert.deepEqual(leakedPhotos(`<img src="${copy.replace('private', 'public')}">`, draft, []), []);
+  // A photo that a published product shows as well is no secret.
+  assert.deepEqual(leakedPhotos(`<a href="${photo}">`, draft, [{ images: [photo] }]), []);
+});
+
 test('production build generates every product page and the sitemap', async (t) => {
   // One real build for the whole file; individual expectations are subtests.
   execFileSync(process.execPath, [astroBin, 'build'], {
@@ -65,9 +87,7 @@ test('production build generates every product page and the sitemap', async (t) 
       await assert.rejects(access(path.join(distDir, 'products', draft.slug, 'index.html')));
       assert.ok(!catalog.includes(`data-product-sku="${draft.sku}"`), draft.sku);
       assert.ok(!sitemap.includes(`/products/${draft.slug}/`), draft.sku);
-      for (const photo of draft.images.filter((image) => image.startsWith('https:'))) {
-        assert.ok(!catalog.includes(photo), `${draft.sku}: private draft photo leaked`);
-      }
+      assert.deepEqual(leakedPhotos(catalog, draft, products), [], `${draft.sku}: private draft photo leaked`);
     }
   });
 

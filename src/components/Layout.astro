@@ -211,6 +211,10 @@ const robotsContent = noindex
         if (image.dataset.fallbackApplied === 'true') return;
         image.dataset.fallbackApplied = 'true';
         if (new URL(image.src, document.baseURI).pathname.endsWith('product-placeholder.svg')) return;
+        // A <source> of the surrounding <picture> would win over the placeholder.
+        image.closest('picture')?.querySelectorAll('source').forEach((source) => {
+          source.srcset = PLACEHOLDER_SRC;
+        });
         image.src = PLACEHOLDER_SRC;
         if (image.srcset) image.removeAttribute('srcset');
       };

@@ -68,6 +68,13 @@
   filter: blur(28px) saturate(1.15) brightness(0.92);
 }
 
+/* The chosen photo is still loading: the previous one waits where the
+   cross-fade starts. The delay spares photos that are ready at once. */
+.product-gallery[data-gallery-pending] :is([data-gallery-main-image], [data-gallery-dialog-image]) {
+  opacity: 0.35;
+  transition: opacity var(--dur-normal) var(--ease-out) 100ms;
+}
+
 /* Zoom affordance — visible at rest, stronger on hover/focus. */
 .product-gallery__zoom {
   position: absolute;
@@ -174,6 +181,7 @@
 }
 
 .product-gallery__dialog {
+  --dialog-padding: clamp(1rem, 4vw, 3rem);
   position: fixed;
   inset: 0;
   box-sizing: border-box;
@@ -183,7 +191,7 @@
   height: 100dvh;
   max-height: none;
   margin: 0;
-  padding: clamp(1rem, 4vw, 3rem);
+  padding: var(--dialog-padding);
   overflow: hidden;
   border: 0;
   border-radius: 0;
@@ -191,8 +199,11 @@
   box-shadow: none;
 }
 
+/* The definite row is what max-height: 100% below refers to; an automatic one
+   grows with the photo and lets the screen cut its bottom off. */
 .product-gallery__dialog[open] {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
 }
 
@@ -208,7 +219,6 @@
 
 @keyframes galleryZoomIn {
   from { opacity: 0; transform: scale(0.97); }
-  to   { opacity: 1; transform: scale(1); }
 }
 
 .product-gallery__dialog img {
@@ -223,6 +233,16 @@
   background: var(--bg-dark);
   box-shadow: var(--shadow-xl);
   user-select: none;
+  /* The size changes at once: base.css gives every property a transition, if
+     a very short one, under prefers-reduced-motion. */
+  transition-property: none;
+}
+
+/* A reduced copy does not tell how large its original is. Both get the whole
+   window, in the proportions of the copy, so nothing moves when one replaces
+   the other. Any other photo is never shown above its own size. */
+.product-gallery__dialog img[data-gallery-reduced] {
+  width: min(100%, (100dvh - 2 * var(--dialog-padding)) * var(--photo-ratio));
 }
 
 .product-gallery__close {
@@ -339,7 +359,7 @@
   }
 
   .product-gallery__dialog {
-    padding: var(--space-2);
+    --dialog-padding: var(--space-2);
   }
 
   .product-gallery__close {
@@ -373,6 +393,10 @@
   .product-gallery__zoom,
   .product-gallery__photo {
     transition: none;
+  }
+
+  .product-gallery[data-gallery-pending] :is([data-gallery-main-image], [data-gallery-dialog-image]) {
+    transition-duration: 0s;
   }
 
   .product-gallery__main:hover,

@@ -2,6 +2,7 @@
 import ProductPrice from './ProductPrice.astro';
 import type { Product } from '../utils/products';
 import { withBase } from '../utils/products';
+import { LARGE_COPY, photoSources } from '../utils/photo-sources.mjs';
 import { offersRackSelection } from '../utils/contact.mjs';
 import { RUSSIAN_PRODUCTS } from '../data/products.ru.mjs';
 import { RUSSIAN_CATEGORIES } from '../data/categories.ru.mjs';
@@ -24,6 +25,8 @@ const categorySlug = getCategoryByName(product.category)?.slug;
 const categoryLabel = isRu && categorySlug ? RUSSIAN_CATEGORIES[categorySlug].label : product.category;
 const href = `${import.meta.env.BASE_URL}${isRu ? 'ru/' : ''}products/${product.slug}/`;
 const imageSrc = withBase(product.images[0]);
+const photo = photoSources(imageSrc).card;
+const largeCopy = photo.large === photo.src ? undefined : photo.large;
 // Same typed field that drives the product page and the JSON-LD offer shape.
 const isDraft = product.publicationStatus === 'draft';
 const priceLabel = isDraft ? (isRu ? 'Ориентировочная цена' : 'Орієнтовна ціна') : product.priceType === 'from' ? (isRu ? 'Цена от' : 'Ціна від') : (isRu ? 'Цена' : 'Ціна');
@@ -40,27 +43,33 @@ const priceLabel = isDraft ? (isRu ? 'Ориентировочная цена' :
         {/* Blurred, over-scaled copy of the very same file. It fills the
             letterbox gaps left by photos whose ratio is not the block's 4:3,
             so the photo itself is never cropped and never leaves a bare
-            margin. Identical src to the foreground image, so the browser
+            margin. Identical sources to the foreground image, so the browser
             serves it from cache — no second network request. */}
-        <img
-          class="product-card__image-backdrop"
-          src={imageSrc}
-          alt=""
-          aria-hidden="true"
-          loading="lazy"
-          decoding="async"
-        />
+        <picture>
+          {largeCopy && <source media={LARGE_COPY} srcset={largeCopy} />}
+          <img
+            class="product-card__image-backdrop"
+            src={photo.src}
+            alt=""
+            aria-hidden="true"
+            loading="lazy"
+            decoding="async"
+          />
+        </picture>
 
-        <img
-          class="product-card__image"
-          src={imageSrc}
-          alt={title}
-          loading="lazy"
-          decoding="async"
-          width="800"
-          height="600"
-          data-img-fallback
-        />
+        <picture>
+          {largeCopy && <source media={LARGE_COPY} srcset={largeCopy} />}
+          <img
+            class="product-card__image"
+            src={photo.src}
+            alt={title}
+            loading="lazy"
+            decoding="async"
+            width="800"
+            height="600"
+            data-img-fallback
+          />
+        </picture>
       </Fragment>
     )}
   </a>

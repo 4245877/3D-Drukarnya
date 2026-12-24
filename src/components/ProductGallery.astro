@@ -1,5 +1,6 @@
 ---
 import '../styles/components/gallery.css';
+import { LARGE_COPY, photoSources } from '../utils/photo-sources.mjs';
 
 interface Props {
   title: string;
@@ -20,37 +21,38 @@ const normalizeImageUrl = (image: string) => {
   return `${base.replace(/\/$/, '')}/${image.replace(/^\/+/, '')}`;
 };
 
-const preparedImages = images
+const photos = images
   .map((image) => normalizeImageUrl(image))
-  .filter(Boolean);
+  .filter(Boolean)
+  .map((image) => photoSources(image));
 
-const [mainImage] = preparedImages;
-const imageCount = preparedImages.length;
+const [cover] = photos;
+const imageCount = photos.length;
 
 const imageAlt = (index: number) =>
   index === 0 ? `${title} — ${isRu ? 'основное изображение' : 'основне зображення'}` : `${title} — ${isRu ? 'изображение' : 'зображення'} ${index + 1}`;
 ---
 
 {
-  mainImage && (
+  cover && (
     <div class="product-gallery" data-product-gallery data-gallery-title={title} data-gallery-lang={lang}>
       <a
         class="product-gallery__main"
-        href={mainImage}
+        href={cover.original}
         target="_blank"
         rel="noopener"
         aria-label={`${isRu ? 'Увеличить изображение 1 из' : 'Збільшити зображення 1 з'} ${imageCount}: ${title}`}
         aria-haspopup="dialog"
         data-gallery-open
       >
-        {/* Blurred, over-scaled copy of the very same file. It fills the
+        {/* Blurred, over-scaled copy of the same photo. It fills the
             letterbox gaps left by photos whose ratio is not the frame's 4:3,
             so the photo itself is never cropped and never leaves a bare
-            margin. Identical src to the foreground image, so the browser
-            serves it from cache — no second network request. */}
+            margin. No detail survives the blur, so it shares the small file
+            of the thumbnail below and is in place before the photo. */}
         <img
           class="product-gallery__backdrop"
-          src={mainImage}
+          src={cover.thumb}
           alt=""
           aria-hidden="true"
           loading="eager"
@@ -58,18 +60,21 @@ const imageAlt = (index: number) =>
           data-gallery-main-backdrop
         />
 
-        <img
-          class="product-gallery__photo"
-          src={mainImage}
-          alt={imageAlt(0)}
-          width="1600"
-          height="1200"
-          loading="eager"
-          fetchpriority="high"
-          decoding="async"
-          data-img-fallback
-          data-gallery-main-image
-        />
+        <picture>
+          <source media={LARGE_COPY} srcset={cover.frame.large} data-gallery-main-source />
+          <img
+            class="product-gallery__photo"
+            src={cover.frame.src}
+            alt={imageAlt(0)}
+            width="1600"
+            height="1200"
+            loading="eager"
+            fetchpriority="high"
+            decoding="async"
+            data-img-fallback
+            data-gallery-main-image
+          />
+        </picture>
 
         <span class="product-gallery__zoom">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -83,10 +88,10 @@ const imageAlt = (index: number) =>
       {
         imageCount > 1 && (
           <div class="product-gallery__thumbs" aria-label={`${isRu ? 'Изображения товара' : 'Зображення товару'}: ${title}`}>
-            {preparedImages.map((image, index) => (
+            {photos.map((photo, index) => (
               <a
                 class="product-gallery__thumb"
-                href={image}
+                href={photo.original}
                 target="_blank"
                 rel="noopener"
                 aria-label={`${isRu ? 'Показать изображение' : 'Показати зображення'} ${index + 1}: ${title}`}
@@ -95,7 +100,7 @@ const imageAlt = (index: number) =>
               >
                 <img
                   class="product-gallery__backdrop"
-                  src={image}
+                  src={photo.thumb}
                   alt=""
                   aria-hidden="true"
                   loading="lazy"
@@ -104,7 +109,7 @@ const imageAlt = (index: number) =>
 
                 <img
                   class="product-gallery__photo"
-                  src={image}
+                  src={photo.thumb}
                   alt=""
                   loading="lazy"
                   decoding="async"
@@ -164,8 +169,9 @@ const imageAlt = (index: number) =>
           )
         }
 
+        {/* The script puts the original here when the dialog opens. */}
         <img
-          src={mainImage}
+          src={cover.frame.src}
           alt={imageAlt(0)}
           width="1600"
           height="1200"
@@ -181,10 +187,13 @@ const imageAlt = (index: number) =>
 }
 
 <script>
+  import { isReducedCopy, LARGE_COPY, photoSources } from '../utils/photo-sources.mjs';
+
   document.querySelectorAll<HTMLElement>('[data-product-gallery]').forEach((gallery) => {
     if (gallery.dataset.galleryInitialized === 'true') return;
 
     const mainImage = gallery.querySelector<HTMLImageElement>('[data-gallery-main-image]');
+    const mainSource = gallery.querySelector<HTMLSourceElement>('[data-gallery-main-source]');
     const mainBackdrop = gallery.querySelector<HTMLImageElement>('[data-gallery-main-backdrop]');
     const openLink = gallery.querySelector<HTMLAnchorElement>('[data-gallery-open]');
     const dialog = gallery.querySelector<HTMLDialogElement>('[data-gallery-dialog]');
@@ -197,25 +206,22 @@ const imageAlt = (index: number) =>
       gallery.querySelectorAll<HTMLAnchorElement>('[data-gallery-thumb]'),
     );
 
-    if (!mainImage || !openLink || !dialog || !dialogImage || !closeButton) return;
+    if (!mainImage || !mainSource || !openLink || !dialog || !dialogImage || !closeButton) return;
 
     const galleryTitle = gallery.dataset.galleryTitle ?? '';
     const isRu = gallery.dataset.galleryLang === 'ru';
-    // The thumbnail hrefs are the single copy of each image URL in the
-    // markup; alts follow the same pattern the server rendered.
+    // The links are the single copy of each original URL in the markup; the
+    // lighter copies and alts follow the same rules the server rendered.
     const imageAlt = (index: number) =>
       index === 0
         ? `${galleryTitle} — ${isRu ? 'основное изображение' : 'основне зображення'}`
         : `${galleryTitle} — ${isRu ? 'изображение' : 'зображення'} ${index + 1}`;
-    const items =
-      thumbnails.length > 0
-        ? thumbnails.map((thumbnail, index) => ({
-            image: thumbnail.href,
-            alt: imageAlt(index),
-          }))
-        : [{ image: openLink.href, alt: mainImage.alt }];
+    const items = (thumbnails.length > 0 ? thumbnails : [openLink]).map((link, index) => ({
+      ...photoSources(link.href),
+      alt: imageAlt(index),
+    }));
 
-    if (items.some(({ image }) => !image)) return;
+    if (items.some(({ original }) => !original)) return;
 
     gallery.dataset.galleryInitialized = 'true';
 
@@ -232,22 +238,78 @@ const imageAlt = (index: number) =>
       image.alt = alt;
     };
 
+    // Files load off screen and are shown once they can be drawn. Each slot
+    // holds the only file still wanted, so a late answer to an earlier choice
+    // is ignored. Dropping a file also stops its download, except in Safari.
+    let nextPhoto: HTMLImageElement | undefined;
+    let fullPhoto: HTMLImageElement | undefined;
+    const load = (src: string) => {
+      const photo = new Image();
+      photo.src = src;
+      return photo;
+    };
+    const drop = (photo?: HTMLImageElement) => photo?.removeAttribute('src');
+
+    // The dialog opens with the copy the page already has and trades it for
+    // the original, which is only ever requested here. `shown` is that copy,
+    // loaded: its proportions size the photo (see gallery.css).
+    const showInDialog = (file: string, shown: HTMLImageElement, alt: string) => {
+      swapImage(dialogImage, file, alt);
+      // Lazy only while the dialog is closed: a lazy photo would appear late, and
+      // Safari would download an original that arrives before it once more.
+      dialogImage.loading = 'eager';
+      dialogImage.style.setProperty('--photo-ratio', String(shown.naturalWidth / shown.naturalHeight));
+      dialogImage.toggleAttribute('data-gallery-reduced', isReducedCopy(file, shown));
+
+      const { original, frame } = items[currentIndex];
+      if (nextPhoto || original === frame.src) return;
+
+      const photo = (fullPhoto = load(original));
+      photo.decode().then(
+        () => {
+          if (photo === fullPhoto) swapImage(dialogImage, original, alt);
+        },
+        () => {}, // Dropped or unavailable: the lighter copy stays.
+      );
+    };
+    const dropOriginal = () => {
+      drop(fullPhoto);
+      fullPhoto = undefined;
+    };
+
     let photoTransition: Animation | undefined;
     const selectImage = (index: number) => {
       currentIndex = (index + items.length) % items.length;
 
-      const { image, alt } = items[currentIndex];
-      swapImage(mainImage, image, alt);
-      // A short cross-fade: the frame keeps its size, only the photo changes.
+      const { original, frame, thumb, alt } = items[currentIndex];
+
+      // The photo itself follows when it is ready; until then the previous one
+      // stays in the frame, dimmed (see [data-gallery-pending] in gallery.css).
+      dropOriginal();
+      drop(nextPhoto);
+      const photo = (nextPhoto = load(window.matchMedia(LARGE_COPY).matches ? frame.large : frame.src));
+      gallery.dataset.galleryPending = '';
       photoTransition?.cancel();
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        photoTransition = mainImage.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
-      }
-      // The backdrop is the same file, so it follows the main photo; it is
-      // decorative, hence no alt and no fallback handling.
-      if (mainBackdrop) mainBackdrop.src = image;
-      swapImage(dialogImage, image, alt);
-      openLink.href = image;
+      photo.decode().catch(() => {}).then(() => {
+        if (photo !== nextPhoto) return; // A later choice has taken over.
+        nextPhoto = undefined;
+        delete gallery.dataset.galleryPending;
+
+        const failed = photo.naturalWidth === 0;
+        mainSource.srcset = frame.large;
+        swapImage(mainImage, frame.src, alt);
+        // Straight to Layout's placeholder instead of a second failing request.
+        if (failed) mainImage.dispatchEvent(new Event('error'));
+        // Decorative, hence no alt and no fallback handling.
+        if (mainBackdrop) mainBackdrop.src = thumb;
+        if (dialog.open) showInDialog(failed ? mainImage.src : photo.src, photo, alt);
+        // A short cross-fade: the frame keeps its size, only the photo changes.
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          photoTransition = mainImage.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
+        }
+      });
+
+      openLink.href = original;
       openLink.setAttribute(
         'aria-label',
         `${isRu ? 'Увеличить изображение' : 'Збільшити зображення'} ${currentIndex + 1} ${isRu ? 'из' : 'з'} ${items.length}: ${galleryTitle}`,
@@ -273,7 +335,12 @@ const imageAlt = (index: number) =>
       if (typeof dialog.showModal !== 'function') return;
 
       event.preventDefault();
-      swapImage(dialogImage, mainImage.currentSrc || mainImage.src, mainImage.alt);
+      // A photo still on its way has no size yet: it opens like a new choice.
+      if (mainImage.naturalWidth > 0 || nextPhoto) {
+        showInDialog(mainImage.currentSrc || mainImage.src, mainImage, mainImage.alt);
+      } else {
+        selectImage(currentIndex);
+      }
 
       if (!dialog.open) {
         dialog.showModal();
@@ -287,6 +354,7 @@ const imageAlt = (index: number) =>
     // Escape is handled natively by <dialog> (cancel → close); returning
     // focus to the element that opened the dialog is made explicit here.
     dialog.addEventListener('close', () => {
+      dropOriginal();
       openLink.focus();
     });
 

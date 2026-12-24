@@ -35,6 +35,16 @@ const BASE_PATH = '/3D-Drukarnya/';
 const DANGEROUS_HREF = /^(javascript|data|vbscript):/i;
 const INLINE_HANDLER = /\son[a-z]+\s*=\s*["']/i;
 
+/** Photo files light enough to load with a page. Anything else is an original,
+    which belongs behind a gallery link (src/utils/photo-sources.mjs). */
+const LIGHT_REMOTE_PHOTOS = [
+  /^https:\/\/media\.printables\.com\/media\/prints\/.+\/thumbs\/inside\/\d+x\d+\/.+\.webp$/,
+  /^https:\/\/makerworld\.bblmw\.com\/[^?]+(?<!\.gif)\?x-oss-process=image\/resize,w_1000\/format,webp$/,
+  // An animation keeps all of its frames, so only its thumbnail is light.
+  /^https:\/\/makerworld\.bblmw\.com\/[^?]+\.gif\?x-oss-process=image\/resize,w_200\/format,webp$/,
+];
+const MAX_LOCAL_PHOTO_BYTES = 300 * 1024;
+
 /** Stable site-wide JSON-LD @id values any page may reference. */
 const SITE_NODE_IDS = new Set([`${SITE_BASE}#website`, `${SITE_BASE}#organization`]);
 
@@ -247,6 +257,22 @@ export async function checkBuild() {
     for (const m of html.matchAll(/<img[^>]*\ssrc="([^"]*)"/g)) {
       check(m[1].trim().length > 0, where('empty <img src>'));
       check(!/^(javascript|vbscript):/i.test(m[1]), where(`dangerous img src: ${m[1].slice(0, 60)}`));
+    }
+
+    // No page may load a full-size photo, nor promise a width it cannot know
+    for (const [tag] of html.matchAll(/<(?:img|source)\s[^>]*>/g)) {
+      const files = [...tag.matchAll(/\ssrc(?:set)?="([^"]*)"/g)]
+        .flatMap((m) => decodeEntities(m[1]).split(/,\s+/))
+        .map((candidate) => candidate.trim().replace(SITE_BASE, BASE_PATH).split(/\s+/));
+      for (const [file, descriptor] of files) {
+        if (file.startsWith(`${BASE_PATH}images/products/`)) {
+          const size = await fileSize(path.join(distDir, file.slice(BASE_PATH.length)));
+          check(size <= MAX_LOCAL_PHOTO_BYTES, where(`local photo is too heavy (${Math.round(size / 1024)} KB): ${file}`));
+        } else if (/^https?:/.test(file)) {
+          check(LIGHT_REMOTE_PHOTOS.some((form) => form.test(file)), where(`the page loads a full-size photo: ${file}`));
+          check(!/^\d+w$/.test(descriptor ?? ''), where(`"${descriptor}" is the width of the box, not of the photo: ${file}`));
+        }
+      }
     }
 
     // JSON-LD parses

@@ -224,6 +224,8 @@ img, video, svg {
   display: block;
   max-width: 100%;
 }
+/* <picture> only chooses the file: a frame lays out its <img>. */
+picture { display: contents; }
 
 /* Links */
 a {
