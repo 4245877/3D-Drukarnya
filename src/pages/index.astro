@@ -570,15 +570,6 @@ const structuredData = graph([
             sidebar.setAttribute('role', 'dialog');
             sidebar.setAttribute('aria-modal', 'true');
 
-            // Do not leave the site-header menu open behind the modal drawer.
-            const headerBurger = document.querySelector<HTMLButtonElement>('.site-header__burger');
-            const headerDrawer = document.getElementById('site-header-menu');
-            if (headerBurger?.getAttribute('aria-expanded') === 'true') {
-              headerBurger.setAttribute('aria-expanded', 'false');
-              headerBurger.setAttribute('aria-label', 'Відкрити меню');
-              headerDrawer?.classList.remove('is-open');
-            }
-
             // Reopening after picking a category should show that
             // category, not the top of the list.
             const pressed = filterButtons.find(
@@ -765,8 +756,6 @@ const structuredData = graph([
           });
           if (filterEmpty) filterEmpty.hidden = shownItems !== 0;
 
-          animateItems();
-
           const activeLabel =
             activeButton.querySelector('[data-catalog-filter-label]')?.textContent?.trim() ?? '';
 
@@ -791,6 +780,32 @@ const structuredData = graph([
           if (filterStatus) {
             filterStatus.textContent = `Фільтр «${activeLabel}»: показано ${shownItems} із ${catalogItems.length} товарів.`;
           }
+        };
+
+        // Every history entry keeps its own filter, so the way back from a
+        // product leads to the same listing even if the page is built anew.
+        const filterId = (button: HTMLButtonElement) =>
+          button.dataset.catalogCategory ?? button.dataset.catalogFilter;
+
+        const rememberFilter = (button: HTMLButtonElement) =>
+          history.replaceState({ ...history.state, catalogFilter: filterId(button) }, '');
+
+        const syncFilter = () => {
+          const active = filterButtons.find(
+            (button) => button.getAttribute('aria-pressed') === 'true',
+          );
+          const saved = filterButtons.find(
+            (button) => filterId(button) === history.state?.catalogFilter,
+          );
+          if (saved && saved !== active) applyFilter(saved);
+          // An on-page anchor opens an entry of its own, still without a filter.
+          else if (active) rememberFilter(active);
+        };
+
+        const chooseFilter = (button: HTMLButtonElement) => {
+          applyFilter(button);
+          rememberFilter(button);
+          animateItems();
 
           // Close first: the scroll lock has to be off before the page can be
           // scrolled back to the top of the grid.
@@ -799,7 +814,7 @@ const structuredData = graph([
         };
 
         filterButtons.forEach((button) => {
-          button.addEventListener('click', () => applyFilter(button));
+          button.addEventListener('click', () => chooseFilter(button));
         });
 
         sidebarOpen.addEventListener('click', () => setDrawerOpen(true));
@@ -834,6 +849,9 @@ const structuredData = graph([
 
         mobileQuery.addEventListener('change', syncDrawerMode);
         syncDrawerMode();
+
+        window.addEventListener('hashchange', syncFilter);
+        syncFilter();
       }
     }
   </script>

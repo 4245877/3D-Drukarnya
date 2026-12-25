@@ -131,13 +131,21 @@ const currentOf = (link: string) => (currentPath === link ? 'page' : isActive(li
         setOpen(false);
         burger.focus();
       }
+      // Tab can also take the focus out of the page, where no focusin follows.
+      if (event.key === 'Tab') setTimeout(() => leave(document.activeElement));
     });
 
-    // A tap anywhere outside the menu dismisses it, as on any phone.
-    document.addEventListener('click', (event) => {
-      const target = event.target as Node;
-      if (isOpen() && !drawer.contains(target) && !burger.contains(target)) setOpen(false);
-    });
+    // A tap or the focus anywhere outside the menu dismisses it, as on any
+    // phone. The focus itself stays where the visitor has moved it.
+    const leave = (target: EventTarget | null) => {
+      if (isOpen() && !drawer.contains(target as Node) && !burger.contains(target as Node)) setOpen(false);
+    };
+    document.addEventListener('click', (event) => leave(event.target));
+    document.addEventListener('focusin', (event) => leave(event.target));
+
+    // Must match the 768px burger breakpoint in layout.css: a wider page hides
+    // the menu, and a narrow one must not bring it back open.
+    window.matchMedia('(max-width: 768px)').addEventListener('change', () => setOpen(false));
 
     // Only expose the enhanced control after its handlers are attached. A menu
     // the visitor has already opened stays open, and the focus stays on it.

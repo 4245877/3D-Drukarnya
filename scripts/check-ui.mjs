@@ -9,7 +9,9 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 let browserType;
 const engine = process.env.TANMEK_BROWSER || 'chromium';
-assert.ok(['chromium', 'firefox'].includes(engine), 'TANMEK_BROWSER must be chromium or firefox');
+assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'TANMEK_BROWSER must be chromium, firefox or webkit');
+// --only=<part of a name> runs the matching scenarios, e.g. the independent ones in WebKit.
+const only = process.argv.find((argument) => argument.startsWith('--only='))?.slice('--only='.length);
 try {
   browserType = require(process.env.TANMEK_PLAYWRIGHT_MODULE || 'playwright')[engine];
 } catch {
@@ -37,12 +39,24 @@ const failedRequests = [];
 const cancelledFontRequests = [];
 const noScriptPages = new WeakSet();
 let passed = false;
-const browser = await browserType.launch({
-  executablePath, headless: true,
-  // Test-only permission bypass: Firefox does not accept Chromium's clipboard
-  // permission names. Keep exercising the real Clipboard API on both engines.
-  ...(engine === 'firefox' ? { firefoxUserPrefs: { 'dom.events.testing.asyncClipboard': true } } : {}),
-});
+const browser = await browserType.launch({ executablePath, headless: true });
+// The clipboard of the tests lives in the page: whatever the person at this
+// computer has copied is neither read nor replaced. It copies, refuses, or
+// waits in window.copying for the test to answer. Each context gets one such
+// script, because Playwright does not promise an order for several.
+async function openContext(options, clipboard = 'copies') {
+  const context = await browser.newContext(options);
+  await context.addInitScript((clipboard) => {
+    let text = '';
+    const writeText = {
+      copies: async (value) => { text = String(value); },
+      refuses: async () => { throw new Error('Denied for QA'); },
+      waits: (text) => new Promise((copied, refused) => { window.copying = { text, copied, refused }; }),
+    }[clipboard];
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText, readText: async () => text } });
+  }, clipboard);
+  return context;
+}
 
 function observe(page) {
   page.on('pageerror', (e) => pageErrors.push({ url: page.url(), message: e.message }));
@@ -59,6 +73,7 @@ function observe(page) {
   return page;
 }
 async function scenario(name, run) {
+  if (only && !name.includes(only)) return;
   await run();
   results.push(name);
   console.log(`OK: ${name}`);
@@ -105,7 +120,7 @@ async function scrollToElement(page, selector) {
 }
 
 try {
-  const context = await browser.newContext({ ...(engine === 'chromium' ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}), reducedMotion: 'reduce' });
+  const context = await openContext({ reducedMotion: 'reduce' });
   const page = observe(await context.newPage());
   if (!process.argv.includes('--functional-only')) await scenario('responsive layout: 7 pages × 11 widths (320–2560px)', async () => {
     for (const width of widths) {
@@ -289,8 +304,7 @@ try {
     assert.equal(await page.locator('[data-sla-form]').evaluate((el) => el.checkValidity()), false);
   });
 
-  const denied = await browser.newContext({ viewport: { width: 320, height: 844 }, reducedMotion: 'reduce' });
-  await denied.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('Denied for QA'); } } }));
+  const denied = await openContext({ viewport: { width: 320, height: 844 }, reducedMotion: 'reduce' }, 'refuses');
   const fallback = observe(await denied.newPage());
   await scenario('denied clipboard: product, Viber phone and SLA select complete manual text', async () => {
     await go(fallback, productRoute);
@@ -308,10 +322,8 @@ try {
   });
   await denied.close();
 
-  // The clipboard of these scenarios answers only when the test tells it to.
-  const orders = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  const orders = await openContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' }, 'waits');
   await answerChats(orders);
-  await orders.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text) => new Promise((copied, refused) => { window.copying = { text, copied, refused }; }) } }));
   const buyer = observe(await orders.newPage());
   const chat = 'https://t.me/M4245877';
   await scenario('SLA request: a broken field opens, shows and copies nothing; the bounds give one text', async () => {
@@ -493,7 +505,7 @@ try {
   await orders.close();
 
   await scenario('modules unavailable: SLA contacts and native menu work; their scripts leave no duplicates', async () => {
-    const cut = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const cut = await openContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     await answerChats(cut);
     await cut.route('**/_astro/*.js', (route) => route.abort());
     const plain = await cut.newPage(); // Not observed: its refused modules are errors on purpose.
@@ -514,7 +526,216 @@ try {
     await cut.close();
   });
 
-  const animated = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  await scenario('navigation, product sections: the highlight follows the jump and the address, then the reading', async () => {
+    const { slug } = JSON.parse(await readFile(new URL('../src/data/products/product-9.json', import.meta.url), 'utf8'));
+    const [text, specs, kit, photos] = ['#product-description', '#product-details', '#fdm-print-use-cases', '#product-gallery'];
+    for (const [width, height, flow] of [[1440, 800, [text, kit]], [1024, 800, [specs, text, kit]], [390, 844, [specs, text, kit]]]) {
+      const tabs = await openContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+      const reader = observe(await tabs.newPage());
+      const marked = () => reader.locator('[data-product-nav] [aria-current="true"]').evaluateAll((links) => links.map((link) => link.hash).join());
+      const agrees = async (hash, label) => {
+        await reader.waitForTimeout(350); // Past the pause that ends a jump.
+        assert.deepEqual([new URL(reader.url()).hash, await marked()], [hash, hash], `${width}px, ${label} ${hash}`);
+        assert.ok(await reader.locator(hash).evaluate((el) => { const box = el.getBoundingClientRect(); return box.top <= innerHeight && box.bottom > 0; }), `${width}px, ${label}: ${hash} is off screen`);
+      };
+      await go(reader, `products/${slug}/`);
+      for (const hash of [text, specs, kit]) {
+        await reader.locator(`[data-product-nav] a[href="${hash}"]`).click();
+        await agrees(hash, 'click');
+      }
+      for (const hash of [specs, text]) { await reader.goBack(); await agrees(hash, 'back'); }
+      await reader.goForward(); await agrees(specs, 'forward');
+      await reader.locator(`[data-product-nav] a[href="${specs}"]`).click(); await agrees(specs, 'the same link again');
+      // The photos are a way back up, not a section to read.
+      await reader.locator(`[data-product-nav] a[href="${photos}"]`).click();
+      await reader.waitForTimeout(350);
+      assert.equal(new URL(reader.url()).hash, photos);
+      assert.equal(await marked(), flow[0], `${width}px: back at the photos`);
+
+      await reader.goto('about:blank');
+      await go(reader, `products/${slug}/${specs}`); await agrees(specs, 'direct link');
+      if (width === 1440) {
+        // The narrower page keeps its scroll, so the specs may now only be next.
+        await reader.setViewportSize({ width: 1024, height }); await reader.waitForTimeout(350);
+        assert.equal(await marked(), specs, 'one column');
+        await reader.setViewportSize({ width, height });
+      }
+      if (width !== 1024) {
+        // A smooth jump marks its link at once and for good, also when pressed
+        // twice; one that the reader stops gives way to the text on screen.
+        await reader.emulateMedia({ reducedMotion: 'no-preference' });
+        const jump = (stopped) => reader.evaluate(async ([hash, stopped]) => {
+          const link = document.querySelector(`[data-product-nav] a[href="${hash}"]`);
+          const marks = [];
+          scrollTo({ top: 0, behavior: 'instant' });
+          link.click();
+          for (let still = 0, halfway = false, y = 0; still < 30; still = scrollY === y ? still + 1 : 0, y = scrollY) {
+            await new Promise((resolve) => setTimeout(resolve, 16));
+            const { hash: mark } = document.querySelector('[data-product-nav] [aria-current="true"]');
+            if (mark !== marks.at(-1)) marks.push(mark);
+            if (halfway || scrollY < 200) continue;
+            halfway = true;
+            // Only a scroll of the same kind replaces a smooth one in Gecko.
+            if (stopped) scrollTo({ top: scrollY + document.querySelector(hash).getBoundingClientRect().top - innerHeight + 40, behavior: 'smooth' });
+            else link.click();
+          }
+          return marks;
+        }, [kit, stopped]);
+        assert.deepEqual(await jump(false), [kit], 'a smooth jump');
+        assert.deepEqual(await jump(true), [kit, text], 'a stopped jump');
+        await reader.emulateMedia({ reducedMotion: 'reduce' });
+      }
+      const seen = [];
+      const end = await reader.locator(kit).evaluate((el) => el.getBoundingClientRect().top + scrollY);
+      // The bar sticks: only from the top does its offset tell where it starts.
+      for (let y = await reader.locator('[data-product-nav]').evaluate((el) => { scrollTo(0, 0); return el.offsetTop; }); y < end; y += 120) {
+        await reader.evaluate((y) => scrollTo(0, y), y);
+        await reader.waitForTimeout(60);
+        const link = await marked();
+        if (link !== seen.at(-1)) seen.push(link);
+      }
+      assert.deepEqual(seen, flow, `${width}px: reading down the page`);
+      await tabs.close();
+    }
+  });
+
+  await scenario('navigation, return from a product: filter and list come back, a cleared list does not', async () => {
+    const shopping = await openContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const shopper = observe(await shopping.newPage());
+    const row = (index) => shopper.locator('[data-devices] fieldset').nth(index);
+    const state = (page = shopper) => page.evaluate(() => ({
+      shown: document.querySelectorAll('[data-catalog-item]:not([hidden])').length,
+      filter: document.querySelector('[data-catalog-filter][aria-pressed="true"] [data-catalog-filter-label]').textContent.trim(),
+      rows: [...document.querySelectorAll('[data-devices] fieldset')].map((row) => [...row.querySelectorAll('input')].map((input) => (input.type === 'checkbox' ? input.checked : input.value))),
+      bySize: [...document.querySelectorAll('[data-devices] [data-sizes]')].map((sizes) => !sizes.hidden),
+      wishes: document.querySelector('[data-wishes]').value,
+      request: document.querySelector('[data-message]').textContent,
+      url: location.href,
+    }));
+    const visit = async () => { await shopper.locator('[data-catalog-item]:not([hidden]) h3 a').first().click(); await shopper.waitForURL('**/products/**'); };
+    const comeBack = async (steps = 1) => { for (; steps > 0; steps -= 1) await shopper.goBack(); await shopper.waitForLoadState(); };
+    await go(shopper);
+    const empty = await state();
+    const entries = await shopper.evaluate(() => history.length);
+    await row(0).locator('[name="model"]').fill('Lenovo M720q');
+    await shopper.locator('[data-add]').click();
+    await row(1).locator('[name="bySize"]').check();
+    for (const [name, value] of Object.entries({ name: 'Комутатор', width: '210,5', height: '44', depth: '130', quantity: '3' })) await row(1).locator(`[name="${name}"]`).fill(value);
+    await shopper.locator('[data-wishes]').fill('Місце для кабелів');
+    await shopper.locator('[data-catalog-filter="featured"]').click();
+    const left = await state();
+    assert.ok(left.shown === 8 && left.rows.length === 2 && left.request.includes('210,5 × 44 × 130 мм') && left.request.includes('Місце для кабелів'), JSON.stringify(left));
+    assert.equal(left.url, empty.url, 'the filter or the list is in the address');
+    assert.equal(await shopper.evaluate(() => history.length), entries, 'extra history entries');
+    await shopper.locator('[data-catalog-item]:not([hidden]) h3 a').first().scrollIntoViewIfNeeded();
+    const place = await shopper.evaluate(() => scrollY);
+    await visit(); await comeBack();
+    assert.deepEqual(await state(), left, 'after the return');
+    await shopper.waitForFunction((place) => Math.abs(scrollY - place) < 2, place);
+    assert.equal(await shopper.evaluate(() => JSON.stringify({ ...localStorage })), '{}', 'the list outlives the tab');
+
+    // An on-page anchor opens another entry of the same visit.
+    await shopper.evaluate(() => { location.hash = 'contacts'; });
+    await shopper.locator('[data-catalog-filter="category"]').first().click();
+    const category = (await state()).filter;
+    await visit(); await comeBack();
+    assert.equal((await state()).filter, category);
+    assert.deepEqual((await state()).rows, left.rows, 'the list of the same visit');
+    await shopper.goBack();
+    await shopper.waitForFunction(() => document.querySelector('[data-catalog-filter="featured"]').getAttribute('aria-pressed') === 'true');
+    // Only a return brings the list back: a new visit and another tab start anew.
+    const stranger = observe(await shopping.newPage());
+    await go(stranger);
+    assert.deepEqual(await state(stranger), empty, 'another tab');
+    await visit();
+    await shopper.locator('.site-header__logo').click(); await shopper.waitForURL(empty.url);
+    assert.deepEqual(await state(), empty, 'a new visit in the same tab');
+    await visit(); await comeBack(3);
+    assert.deepEqual(await state(), left, 'the way back to the first visit');
+
+    await shopper.reload();
+    assert.deepEqual((await state()).rows, empty.rows, 'a reload');
+    await row(0).locator('[name="model"]').fill('NAS');
+    // Playwright reloads Firefox as a new visit, without the entry's filter.
+    await shopper.locator('[data-catalog-filter="featured"]').click();
+
+    // A cleared list stays away from every entry of its visit.
+    await shopper.evaluate(() => { location.hash = 'contacts'; });
+    await shopper.locator('[data-clear]').click();
+    assert.equal(await shopper.evaluate(() => document.activeElement.name), 'model');
+    assert.equal(await shopper.locator('[data-clear]').isVisible(), false);
+    await visit();
+    await shopper.goBack(); await shopper.waitForLoadState();
+    assert.deepEqual((await state()).rows, empty.rows, 'the cleared list is back');
+    await shopper.goBack();
+    await visit(); await comeBack();
+    assert.deepEqual(await state(), { ...empty, shown: left.shown, filter: left.filter }, 'the cleared list is back on the first entry');
+
+    // A record that is not a whole list leaves an empty form that works.
+    await shopper.evaluate(() => sessionStorage.setItem('other', 'kept'));
+    for (const damaged of ['{"rows":', 'null', '{"rows":[],"wishes":""}', '{"rows":[null],"wishes":""}', '{"rows":[{"model":1}],"wishes":"A"}']) {
+      await row(0).locator('[name="model"]').fill('NAS');
+      await visit();
+      await shopper.evaluate((damaged) => { for (const key of Object.keys(sessionStorage)) if (key !== 'other') sessionStorage.setItem(key, damaged); }, damaged);
+      await comeBack();
+      assert.deepEqual((await state()).rows, empty.rows, damaged);
+      assert.deepEqual(await shopper.evaluate(() => [sessionStorage.getItem(history.state.rackList), sessionStorage.getItem('other')]), [null, 'kept'], damaged);
+    }
+    // The same without any storage; one row is removed, the form is cleared.
+    await shopper.addInitScript(() => Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('Denied for QA', 'SecurityError'); } }));
+    await go(shopper);
+    await row(0).locator('[name="model"]').fill('NAS');
+    await shopper.locator('[data-add]').click();
+    await row(1).locator('[name="model"]').fill('Router');
+    await row(0).locator('[data-remove]').click();
+    assert.match((await state()).request, /\n1\. Router — 1 шт\.\n(?!2\.)/);
+    await shopper.locator('[data-clear]', { hasText: 'Очистити форму' }).click();
+    assert.deepEqual((await state()).rows, empty.rows);
+    await shopping.close();
+  });
+
+  await scenario('navigation, mobile menu: closes with the width and the focus, which stays where it went', async () => {
+    const narrow = await openContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const phone = observe(await narrow.newPage());
+    const burger = phone.locator('.site-header__burger');
+    const menu = phone.locator('#site-header-menu');
+    const isOpen = async (open, label) => {
+      await phone.waitForTimeout(100);
+      assert.deepEqual([await burger.getAttribute('aria-expanded'), await burger.getAttribute('aria-label'), await menu.isVisible()], [String(open), open ? 'Закрити меню' : 'Відкрити меню', open], label);
+    };
+    await go(phone);
+    await burger.click(); await isOpen(true, 'click');
+    await phone.setViewportSize({ width: 1024, height: 844 });
+    await phone.setViewportSize({ width: 390, height: 844 });
+    await isOpen(false, '390 → 1024 → 390px');
+    for (const [key, from] of [['Tab', menu.locator('a').last()], ['Shift+Tab', burger]]) {
+      await go(phone); await burger.click(); await from.focus();
+      await phone.keyboard.press(key);
+      await isOpen(false, key);
+      const focus = await phone.evaluate(() => {
+        const target = document.activeElement;
+        const box = target.getBoundingClientRect();
+        const covered = [[box.left + 3, box.top + 3], [box.right - 3, box.bottom - 3]].some(([x, y]) => {
+          const top = document.elementFromPoint(x, y);
+          return !top || !(target.contains(top) || top.contains(target));
+        });
+        return { inPage: target !== document.body, inMenu: Boolean(target.closest('#site-header-menu, .site-header__burger')), covered };
+      });
+      assert.equal(focus.inMenu, false, `${key}: the focus was pulled back`);
+      // WebKit skips links, so nothing comes before the menu button there.
+      if (engine !== 'webkit' || focus.inPage) assert.deepEqual(focus, { inPage: true, inMenu: false, covered: false }, key);
+    }
+    await go(phone); await burger.click(); await menu.locator('a').first().focus();
+    await phone.keyboard.press('Escape'); await isOpen(false, 'Escape');
+    assert.equal(await burger.evaluate((el) => el === document.activeElement), true);
+    await burger.click();
+    await phone.locator('[data-catalog-sidebar-open]').click();
+    await isOpen(false, 'the filter opens');
+    assert.equal(await phone.locator('[data-catalog-sidebar]').getAttribute('aria-modal'), 'true');
+    await narrow.close();
+  });
+
+  const animated = await openContext({ viewport: { width: 1440, height: 1000 } });
   const motion = observe(await animated.newPage());
   await go(motion);
   await scenario('404 portrait: entrance, breathing, ears, blink, parallax, hover and offscreen pause; home reveal', async () => {
@@ -716,7 +937,7 @@ try {
   });
 
   await scenario('touch screen: 44px targets, no sticky messenger hover, Viber sheet within viewport', async () => {
-    const touch = await browser.newContext({ viewport: { width: 320, height: 844 }, hasTouch: true, ...(engine === 'chromium' ? { isMobile: true } : {}) });
+    const touch = await openContext({ viewport: { width: 320, height: 844 }, hasTouch: true, ...(engine === 'chromium' ? { isMobile: true } : {}) });
     const phone = observe(await touch.newPage());
     await go(phone, productRoute);
     assert.equal(await phone.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches), true);
@@ -734,7 +955,7 @@ try {
   });
 
   await scenario('blocked web fonts: fallback typography remains readable and within 320px', async () => {
-    const fonts = await browser.newContext({ viewport: { width: 320, height: 844 }, reducedMotion: 'reduce' });
+    const fonts = await openContext({ viewport: { width: 320, height: 844 }, reducedMotion: 'reduce' });
     await fonts.route('https://fonts.googleapis.com/**', (route) => route.fulfill({ contentType: 'text/css', body: '' }));
     const fallbackFonts = observe(await fonts.newPage());
     for (const route of ['', productRoute, 'sla/']) {
@@ -746,7 +967,7 @@ try {
   });
 
   await scenario('failed product image: local placeholder and recovery on another thumbnail', async () => {
-    const images = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const images = await openContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     await images.route(product.images[0], (route) => route.fulfill({ contentType: 'image/webp', body: 'invalid image for QA' }));
     const imagePage = observe(await images.newPage());
     await go(imagePage, productRoute);
@@ -758,7 +979,7 @@ try {
 
   await scenario('product photos: originals wait for the zoom, a late photo never replaces the last choice', async () => {
     const heavy = JSON.parse(await readFile(new URL('../src/data/products/product-40.json', import.meta.url), 'utf8'));
-    const photos = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    const photos = await openContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     const gallery = observe(await photos.newPage());
     const originals = [];
     // A small stand-in: the request matters here, not its ten megabytes.
@@ -799,7 +1020,7 @@ try {
 
   await scenario('zoomed photo: whole in the window, the original takes the room of its copy, a small photo keeps its size', async () => {
     const [mixed, portrait] = await Promise.all([31, 39].map(async (n) => JSON.parse(await readFile(new URL(`../src/data/products/product-${n}.json`, import.meta.url), 'utf8'))));
-    const zoom = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+    const zoom = await openContext({ viewport: { width: 1920, height: 1080 } });
     const gallery = observe(await zoom.newPage());
     let answer, late;
     const holdOriginals = () => { late = new Promise((resolve) => { answer = resolve; }); };
@@ -837,7 +1058,7 @@ try {
     await zoom.close();
   });
 
-  const noJs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 844 } });
+  const noJs = await openContext({ javaScriptEnabled: false, viewport: { width: 320, height: 844 } });
   const native = observe(await noJs.newPage());
   noScriptPages.add(native);
   await scenario('no JavaScript: all products, native mobile menu, contacts, gallery links and SLA fallback', async () => {
@@ -866,6 +1087,7 @@ try {
   });
   await noJs.close();
 
+  assert.ok(results.length > 0, `--only=${only} matches no scenario`);
   assert.deepEqual(pageErrors, [], 'browser runtime errors');
   assert.deepEqual(consoleErrors, [], 'browser console errors');
   assert.deepEqual(failedRequests, [], 'failed network requests');

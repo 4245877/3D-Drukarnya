@@ -52,6 +52,7 @@ const message = product ? productInquiry(product) : 'Вітаю! Хочу зам
       Побажання (необов’язково)
       <textarea data-wishes rows="2" autocomplete="off" placeholder="Наприклад, залишити місце для кабелів ззаду"></textarea>
     </label>
+    <button type="button" data-clear hidden>Очистити форму</button>
     <div class="preview" data-preview hidden>
       <strong>Твій запит</strong>
       <p data-message></p>
@@ -122,7 +123,7 @@ const message = product ? productInquiry(product) : 'Вітаю! Хочу зам
   p { color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.5; margin: var(--space-2) 0; }
   .device-tools { flex-wrap: wrap; justify-content: space-between; }
   .device-tools input[name] { width: 4rem; text-align: center; }
-  .device-tools button {
+  .device-tools button, [data-clear] {
     min-height: 44px;
     background: none;
     border: 0;

@@ -765,6 +765,84 @@ const structuredData = graph([
       // Track which sections are on screen and always highlight the topmost
       // one, so short sections between long ones never get skipped.
       const visible = new Set<HTMLElement>();
+      const rail = document.querySelector<HTMLElement>('.product-page__rail');
+
+      // The link of an explicit jump, and where the page came to rest after it.
+      let chosen: HTMLAnchorElement | undefined;
+      let landing: number | undefined;
+      let settling = 0;
+
+      const update = () => {
+        if (chosen) return;
+
+        // In its own column the rail sticks and stays on screen all the way
+        // down, so only the text next to it tells how far the reader has got.
+        const beside = rail && getComputedStyle(rail).position === 'sticky';
+        // Viewport coordinates, not offsetTop: the rail is a positioned
+        // ancestor, so the specs card measures its offsetTop as 0.
+        const flow = sections
+          .filter(({ section }) => !(beside && rail.contains(section)))
+          .map(({ link, section }) => ({ link, section, top: section.getBoundingClientRect().top }))
+          .sort((a, b) => a.top - b.top);
+
+        // Between two sections the one above still counts. Back above all of
+        // them, the first one is next again.
+        const current =
+          flow.find(({ section }) => visible.has(section)) ??
+          flow.filter(({ top }) => top < 0).at(-1) ??
+          (activeLink && flow[0]);
+        if (current) setActive(current.link);
+      };
+
+      // A jump names its section itself: the target may be the rail, or too
+      // close to the end of the page to reach the top. The highlight holds
+      // while the page travels there and until the reader scrolls on.
+      const settle = () => {
+        landing = undefined;
+        window.clearTimeout(settling);
+        settling = window.setTimeout(() => {
+          const target = sections.find(({ link }) => link === chosen)?.section.getBoundingClientRect();
+          // Interrupted, or returned to another place than the address names:
+          // the target is off screen or has only its edge at the bottom.
+          if (!target || target.bottom < 0 || target.top > window.innerHeight * 0.75) {
+            chosen = undefined;
+            update();
+          }
+          landing = window.scrollY;
+        }, 200);
+      };
+
+      const follow = (hash: string) => {
+        chosen = sections.find(({ link }) => link.hash === hash)?.link;
+        if (chosen) {
+          setActive(chosen);
+          settle();
+        } else {
+          update();
+        }
+      };
+
+      for (const { link } of sections) {
+        // The address that is already open fires no hashchange.
+        link.addEventListener('click', (event) => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          follow(link.hash);
+        });
+      }
+      window.addEventListener('hashchange', () => follow(window.location.hash));
+      window.addEventListener('scroll', () => {
+        if (!chosen) return;
+        if (landing === undefined) {
+          settle();
+        } else if (Math.abs(window.scrollY - landing) > 40) {
+          chosen = undefined;
+          update();
+        }
+      }, { passive: true });
+      window.addEventListener('resize', () => {
+        if (chosen) settle();
+        else update();
+      }, { passive: true });
 
       const observer = new IntersectionObserver(
         (entries) => {
@@ -774,18 +852,7 @@ const structuredData = graph([
             else visible.delete(target);
           }
 
-          // Viewport coordinates, not offsetTop: the sticky rail is a
-          // positioned ancestor, so the specs card measures its offsetTop
-          // as 0 and would always win against the description next to it.
-          const topmost = sections
-            .filter(({ section }) => visible.has(section))
-            .sort(
-              (a, b) =>
-                a.section.getBoundingClientRect().top -
-                b.section.getBoundingClientRect().top,
-            )[0];
-
-          if (topmost) setActive(topmost.link);
+          update();
         },
         {
           // Only count a section as "current" once it reaches the area just
@@ -796,6 +863,7 @@ const structuredData = graph([
       );
 
       for (const { section } of sections) observer.observe(section);
+      if (window.location.hash) follow(window.location.hash);
     }
   }
 
