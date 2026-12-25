@@ -19,9 +19,6 @@ test('P40-P49 are public with approved rights and honest preliminary prices', as
   const prices = { P40: 165, P41: 250, P42: 100, P43: 125, P44: 165,
     P45: 140, P46: 175, P47: 300, P48: 425, P49: 450 };
   assert.equal(additions.length, 10);
-  assert.equal(all.filter((product) => product.publicationStatus === 'draft').length, 0);
-  assert.equal(selectCatalogProducts(all).length, 53);
-  assert.equal(selectCatalogProducts(all, true).length, 53);
   for (const product of additions) {
     assert.equal(product.publicationStatus, 'published', product.sku);
     assert.equal(product.commercialRightsStatus, 'approved', product.sku);

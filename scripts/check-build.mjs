@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { SITE_REDIRECTS } from '../src/data/category-redirects.mjs';
 import { selectCatalogProducts } from '../src/data/publication.mjs';
 import { getSearchTerms } from '../src/data/search-terms.mjs';
+import { draftLeaks } from './draft-leaks.mjs';
+import { PUBLISHED_PRODUCTS } from './published-products.mjs';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const distDir = path.join(projectRoot, 'dist');
@@ -62,14 +64,11 @@ function decodeEntities(value) {
 
 const normalizeText = (value) => decodeEntities(value).replace(/\s+/g, ' ').trim();
 
-async function walkHtml(dir) {
-  const out = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...(await walkHtml(p)));
-    else if (entry.name.endsWith('.html')) out.push(p);
-  }
-  return out;
+async function walkText(dir) {
+  const files = await readdir(dir, { recursive: true, withFileTypes: true });
+  return files
+    .filter((entry) => entry.isFile() && /\.(?:html|xml|txt|js|css|json|webmanifest)$/.test(entry.name))
+    .map((entry) => path.join(entry.parentPath, entry.name));
 }
 
 async function fileSize(p) {
@@ -78,6 +77,11 @@ async function fileSize(p) {
   } catch {
     return -1;
   }
+}
+
+async function loadProducts() {
+  const names = (await readdir(productsDir)).filter((name) => name.endsWith('.json'));
+  return Promise.all(names.map(async (name) => JSON.parse(await readFile(path.join(productsDir, name), 'utf8'))));
 }
 
 /**
@@ -91,19 +95,29 @@ export async function checkBuild() {
   };
 
   // ── Source products (the contract for what must exist) ──
-  const productFiles = (await readdir(productsDir)).filter((n) => n.endsWith('.json'));
-  const allProducts = await Promise.all(
-    productFiles.map(async (name) =>
-      JSON.parse(await readFile(path.join(productsDir, name), 'utf8')),
-    ),
-  );
-  check(allProducts.length === 53, `expected 53 product JSON files, found ${allProducts.length}`);
+  const allProducts = await loadProducts();
   const products = selectCatalogProducts(allProducts);
+
+  // ── Addresses that are already known must stay ──
+  const sitemap = await readFile(path.join(distDir, 'sitemap.xml'), 'utf8').catch(() => '');
+  for (const [sku, slug] of Object.entries(PUBLISHED_PRODUCTS)) {
+    check((await fileSize(path.join(distDir, 'products', slug, 'index.html'))) > 0,
+      `the published page of ${sku} is gone: products/${slug}/`);
+    check(sitemap.includes(`<loc>${SITE_BASE}products/${slug}/</loc>`),
+      `the published page of ${sku} left the sitemap: products/${slug}/`);
+  }
+
+  // ── Drafts stay private in every file that is published ──
+  const textFiles = await Promise.all((await walkText(distDir)).map(async (file) => ({
+    file, rel: path.relative(distDir, file).replaceAll('\\', '/'), text: await readFile(file, 'utf8'),
+  })));
+  // By their own mark, not through the selection that the site itself uses.
+  const onSale = allProducts.filter((product) => product.publicationStatus !== 'draft');
   for (const draft of allProducts.filter((product) => product.publicationStatus === 'draft')) {
-    check((await fileSize(path.join(distDir, 'products', draft.slug, 'index.html'))) === -1,
-      `draft must not have a production page: ${draft.sku}`);
-    check((await fileSize(path.join(distDir, 'ru', 'products', draft.slug, 'index.html'))) === -1,
-      `draft must not have a Russian production page: ${draft.sku}`);
+    for (const { rel, text } of textFiles) {
+      const leaks = draftLeaks(`/${rel}\n${text}`, draft, onSale);
+      check(leaks.length === 0, `draft ${draft.sku} leaked into ${rel}: ${leaks.join(', ')}`);
+    }
   }
 
   // ── Required pages ──
@@ -160,16 +174,14 @@ export async function checkBuild() {
   check(fallbackWired, 'image fallback (product-placeholder.svg) is not wired into any dist script');
 
   // ── Per-page checks ──
-  const htmlFiles = await walkHtml(distDir);
   const titles = new Map();
   const canonicals = new Map();
   const descriptions = new Map();
   const pageIds = new Map(); // dist-relative dir -> Set of element ids
 
   const pages = [];
-  for (const file of htmlFiles) {
-    const html = await readFile(file, 'utf8');
-    const rel = path.relative(distDir, file).replaceAll('\\', '/');
+  for (const { file, rel, text: html } of textFiles) {
+    if (!rel.endsWith('.html')) continue;
     pages.push({ file, rel, html });
     pageIds.set(
       rel,
@@ -640,5 +652,7 @@ if (isMain) {
     for (const failure of failures) console.error(`  ✗ ${failure}`);
     process.exit(1);
   }
-  console.log('OK: all build-output checks passed.');
+  const all = await loadProducts();
+  const drafts = all.filter((product) => product.publicationStatus === 'draft').map(({ sku }) => sku);
+  console.log(`OK: all build-output checks passed (${all.length - drafts.length} products on sale, ${drafts.length} draft(s) kept private${drafts.length ? `: ${drafts.join(', ')}` : ''}).`);
 }

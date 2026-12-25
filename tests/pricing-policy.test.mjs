@@ -32,7 +32,8 @@ test('a price that nothing calculates is set by the owner or stays unconfirmed',
   const unconfirmed = { P7: 200, P10: 1600, P14: 1700, P16: 3500, P38: 120, P39: 800 };
   const files = await readdir(new URL('../src/data/products/', import.meta.url));
   const products = await Promise.all(files.map((name) => load(name.replace(/^product-(\d+)\.json$/, 'P$1'))));
-  const notCalculated = products.filter((product) => computeCatalogPrice(product) === undefined);
+  // A draft shows its guide price to nobody; it is held to this once published.
+  const notCalculated = products.filter((product) => product.publicationStatus !== 'draft' && computeCatalogPrice(product) === undefined);
 
   assert.deepEqual(
     Object.fromEntries(notCalculated

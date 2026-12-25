@@ -15,6 +15,8 @@ import { GUIDES } from '../src/data/guides.mjs';
 import { STATIC_ROUTE_PATHS } from '../src/data/routes.mjs';
 import { INDEXNOW_KEY } from '../src/data/site.config.mjs';
 import { selectCatalogProducts } from '../src/data/publication.mjs';
+import { draftLeaks } from '../scripts/draft-leaks.mjs';
+import { isOriginal } from '../scripts/published-products.mjs';
 import { productInquiry } from '../src/utils/contact.mjs';
 import { photoSources } from '../src/utils/photo-sources.mjs';
 import { TELEGRAM_URL, TELEGRAM_WEB_URL, VIBER_URL, VIBER_DOWNLOAD_URL, VIBER_PHONE_LABEL, OLX_URL } from '../src/data/site.config.mjs';
@@ -42,25 +44,36 @@ async function loadProducts() {
   );
 }
 
-/** Files of a draft's own photos that a public page gives away. */
-function leakedPhotos(html, draft, published) {
-  const shared = new Set(published.flatMap(({ images }) => images));
-  return draft.images
-    .filter((image) => image.startsWith('https:') && !shared.has(image))
-    // Links and metadata would name the original, a card its lighter copy.
-    .flatMap((image) => [image, photoSources(image).card.src])
-    .filter((file) => html.includes(file));
-}
+test('a leaked draft is noticed by its address, number, name and every copy of its own photos', () => {
+  const printables = 'https://media.printables.com/media/prints/1/images/2_ab/private.jpg';
+  const makerworld = 'https://makerworld.bblmw.com/makerworld/model/1/design/private.gif?x-oss-process=image/resize,w_1000/format,webp';
+  const draft = { sku: 'P998', slug: 'new-case', title: 'Корпус 2.5"', images: [printables, makerworld, 'images/products/p998/top.webp'] };
+  const leaks = (text, published = []) => draftLeaks(text, draft, published);
+  for (const text of [
+    '<a href="/3D-Drukarnya/products/new-case/">', '<loc>https://4245877.github.io/3D-Drukarnya/products/new-case/</loc>',
+    '<li data-product-sku="P998">', '"sku":"P998"', '(артикул P998)', '{"@type":"ListItem","name":"Корпус 2.5\\""}',
+  ]) assert.equal(leaks(text).length, 1, text);
+  for (const text of ['/products/new-case-2/', 'data-product-sku="P9981"', 'ноутбук P998', '"name":"Корпус"']) assert.deepEqual(leaks(text), [], text);
 
-test('a leaked draft photo is noticed both as the original and as its light copy', () => {
-  const photo = 'https://media.printables.com/media/prints/1/images/2_ab/private.jpg';
-  const copy = photoSources(photo).card.src;
-  const draft = { images: [photo] };
-  assert.deepEqual(leakedPhotos(`<a href="${photo}">`, draft, []), [photo]);
-  assert.deepEqual(leakedPhotos(`<img src="${copy}">`, draft, []), [copy]);
-  assert.deepEqual(leakedPhotos(`<img src="${copy.replace('private', 'public')}">`, draft, []), []);
-  // A photo that a published product shows as well is no secret.
-  assert.deepEqual(leakedPhotos(`<a href="${photo}">`, draft, [{ images: [photo] }]), []);
+  for (const photo of [printables, makerworld]) {
+    const { original, thumb, card, frame } = photoSources(photo);
+    for (const file of new Set([original, thumb, ...Object.values(card), ...Object.values(frame)])) {
+      for (const text of [`<a href="${file}">`, `<source srcset="${file}, /other.webp 2x">`, `{"image":["${file}"]}`]) {
+        assert.deepEqual(leaks(text), [`photo ${file}`], text);
+        // A photo that a product on sale shows as well is no secret.
+        assert.deepEqual(leaks(text, [{ images: [photo] }]), [], text);
+      }
+      assert.deepEqual(leaks(`<img src="${file.replace('private', 'public')}">`), []);
+    }
+  }
+  assert.equal(leaks('<img src="/3D-Drukarnya/images/products/p998/top.webp">').length, 1);
+
+  // Structured data may be written in one line or indented.
+  const listed = (name) => ({ '@graph': [{ '@type': 'ListItem', name, sku: 'P998', image: [printables] }] });
+  for (const space of [undefined, 2, '\t']) {
+    assert.deepEqual(leaks(JSON.stringify(listed(draft.title), null, space)), ['article number', 'name', `photo ${printables}`]);
+    assert.deepEqual(leaks(JSON.stringify(listed('Корпус 2.5" XL'), null, space)), ['article number', `photo ${printables}`]);
+  }
 });
 
 test('production build generates every product page and the sitemap', async (t) => {
@@ -76,20 +89,6 @@ test('production build generates every product page and the sitemap', async (t) 
   const allProducts = await loadProducts();
   const products = selectCatalogProducts(allProducts);
   const slugs = products.map(({ slug }) => slug);
-  assert.equal(products.length, 53, 'production build must contain all 53 products');
-
-  await t.test('drafts never leak into production pages, catalogs, sitemap or photos', async () => {
-    const catalog = await readFile(path.join(distDir, 'index.html'), 'utf8');
-    const sitemap = await readFile(path.join(distDir, 'sitemap.xml'), 'utf8');
-    const drafts = allProducts.filter((product) => product.publicationStatus === 'draft');
-    assert.equal(drafts.length, 0, 'all ten additions are approved for publication');
-    for (const draft of drafts) {
-      await assert.rejects(access(path.join(distDir, 'products', draft.slug, 'index.html')));
-      assert.ok(!catalog.includes(`data-product-sku="${draft.sku}"`), draft.sku);
-      assert.ok(!sitemap.includes(`/products/${draft.slug}/`), draft.sku);
-      assert.deepEqual(leakedPhotos(catalog, draft, products), [], `${draft.sku}: private draft photo leaked`);
-    }
-  });
 
   await t.test('catalog page exists', async () => {
     await access(path.join(distDir, 'index.html'));
@@ -110,8 +109,9 @@ test('production build generates every product page and the sitemap', async (t) 
       .map(({ sku }) => sku);
 
     assert.deepEqual(renderedSkus, expectedSkus);
+    // A newcomer may stand among them, but must not reorder them.
     assert.deepEqual(
-      renderedSkus.slice(0, 8),
+      renderedSkus.filter((sku) => isOriginal({ sku })).slice(0, 8),
       ['P1', 'P3', 'P9', 'P21', 'P2', 'P10', 'P5', 'P12'],
     );
   });
@@ -119,10 +119,12 @@ test('production build generates every product page and the sitemap', async (t) 
   await t.test('catalog sidebar and mobile drawer keep their accessible DOM contract', async () => {
     const catalogHtml = await readFile(path.join(distDir, 'index.html'), 'utf8');
 
-    const openingTag = (tagName, markerAttribute) =>
+    // Buttons are named as such because they must be buttons; any other element
+    // is found by its marker alone.
+    const openingTag = (markerAttribute, tagName = '[a-z][a-z0-9]*') =>
       catalogHtml.match(
         new RegExp(
-          `<${tagName}\\b[^>]*\\b${markerAttribute}(?=[\\s=>])[^>]*>`,
+          `<${tagName}\\b[^>]*\\s${markerAttribute}(?=[\\s=>])[^>]*>`,
           'i',
         ),
       )?.[0] ?? '';
@@ -131,20 +133,20 @@ test('production build generates every product page and the sitemap', async (t) 
     const hasAttribute = (tag, name) =>
       new RegExp(`\\s${name}(?=[\\s=>])`, 'i').test(tag);
 
-    const sidebar = openingTag('section', 'data-catalog-sidebar');
+    const sidebar = openingTag('data-catalog-sidebar');
     assert.ok(sidebar, 'catalog sidebar is missing');
     assert.equal(attribute(sidebar, 'id'), 'catalog-sidebar');
     assert.equal(attribute(sidebar, 'aria-labelledby'), 'catalog-sidebar-title');
     assert.match(catalogHtml, /\bid="catalog-sidebar-title"/);
 
-    const mobileTrigger = openingTag('button', 'data-catalog-sidebar-open');
+    const mobileTrigger = openingTag('data-catalog-sidebar-open', 'button');
     assert.ok(mobileTrigger, 'mobile catalog trigger is missing');
     assert.equal(attribute(mobileTrigger, 'aria-controls'), 'catalog-sidebar');
     assert.equal(attribute(mobileTrigger, 'aria-expanded'), 'false');
 
-    const mobileToolbar = openingTag('div', 'data-catalog-mobile-toolbar');
-    const backdrop = openingTag('button', 'data-catalog-sidebar-backdrop');
-    const categoryNav = openingTag('nav', 'data-catalog-category-nav');
+    const mobileToolbar = openingTag('data-catalog-mobile-toolbar');
+    const backdrop = openingTag('data-catalog-sidebar-backdrop', 'button');
+    const categoryNav = openingTag('data-catalog-category-nav');
     assert.ok(mobileToolbar, 'mobile catalog toolbar is missing');
     assert.ok(backdrop, 'catalog drawer backdrop is missing');
     assert.ok(categoryNav, 'catalog filter navigation is missing');
@@ -197,7 +199,7 @@ test('production build generates every product page and the sitemap', async (t) 
     }));
     assert.deepEqual(renderedCategories, expectedCategories);
 
-    const filterStatus = openingTag('p', 'data-catalog-filter-status');
+    const filterStatus = openingTag('data-catalog-filter-status');
     assert.ok(filterStatus, 'catalog filter live region is missing');
     assert.equal(attribute(filterStatus, 'aria-live'), 'polite');
     assert.equal(attribute(filterStatus, 'aria-atomic'), 'true');
@@ -427,9 +429,10 @@ test('production build generates every product page and the sitemap', async (t) 
   });
 
   await t.test('full artifact checks pass (scripts/check-build.mjs)', async () => {
-    // Same checks as `npm run check:build`: metadata uniqueness, JSON-LD
-    // validity and price/availability/FAQ consistency, internal links and
-    // anchors, image fallback wiring, branding assets, URL schemes.
+    // Same checks as `npm run check:build`: known product addresses, private
+    // drafts, metadata uniqueness, JSON-LD validity and price/availability/FAQ
+    // consistency, internal links and anchors, image fallback wiring, branding
+    // assets, URL schemes.
     const failures = await checkBuild();
     assert.deepEqual(failures, []);
   });

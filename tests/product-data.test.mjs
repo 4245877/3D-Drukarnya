@@ -18,6 +18,7 @@ import {
   productSchema,
   validateProductCollection,
 } from '../src/data/product.schema.mjs';
+import { PUBLISHED_PRODUCTS, isOriginal } from '../scripts/published-products.mjs';
 import {
   PRICE_PER_GRAM_UAH,
   computeCatalogPrice,
@@ -36,48 +37,6 @@ const EXPECTED_SKUS_IN_CATALOG_ORDER = [
   'P33', 'P30', 'P27', 'P32', 'P37', 'P38', 'P39',
   'P40', 'P41', 'P42', 'P43', 'P44', 'P45', 'P46', 'P47', 'P48', 'P49', 'P50', 'P51', 'P52', 'P53',
 ];
-
-const EXPECTED_SLUGS_BY_SKU = {
-  P1: 'modulna-mini-stiika-dlia-homelab-raspberry-pi-mini-pc-merezha',
-  P2: 'modulna-10-serverna-stiika-mini-rack-1u-4u-dlia-homelab-merezhevoho',
-  P3: 'korpus-dlia-nas-servera-na-8-dyskiv-mini-itx-analoh-jonsbo-n2',
-  P4: 'thinknas-6x-korpus-dlia-nas-na-6-dyskiv-dlia-lenovo-m920q',
-  P5: 'thinknas-4x-korpus-dlia-nas-na-4-dysky-dlia-lenovo-m920q',
-  P6: 'nuc-nas-korpus-dlia-nas-na-bazi-intel-nuc',
-  P7: 'synology-ds920-front-plate-dlia-kastomnoi-stiiky',
-  P8: 'thinkbox-v2-korpus-dlia-nas-na-4-dysky-dlia-lenovo-m720q-m920q',
-  P9: 'kws-rack-v2-posylena-10-diuimova-stiika-dlia-homelab',
-  P10: '10-inch-rack-2u-5x-2-5-3x-3-5-hdd-hot-swap',
-  P11: '12-trays-hdd-enclosure-3u-rack-mountable',
-  P12: '3-5-hdd-rack-caddy-holder-na-6-dyskiv',
-  P13: 'lab-rax-19-komplekt-poperechok-dlia-servernoi-stiiky',
-  P14: 'shukhliady-dlia-10-inch-lab-rax-rack-gridfinity-1u-2u',
-  P15: 'nas5070-korpus-dlia-dell-wyse-5070-na-6-dyskiv-2-5',
-  P16: 'modcase-mass-modulnyi-nas-korpus-mini-itx',
-  P17: 'open-frame-pc-case-atx-vidkrytyi-korpus',
-  P18: 'atx-bench-power-supply-laboratornyi-blok-zhyvlennia',
-  P19: 'power-strip-holder-trymach-merezhevoho-filtra-pid-stil',
-  P20: '10-inch-rack-2u-atx-psu-trymach-bloka-zhyvlennia',
-  P21: 'parametric-10-inch-server-rack-mount',
-  P22: 'mikrotik-hap-ac2-10-inch-rackmount',
-  P23: 'mikrotik-hap-ac2-10-inch-rackmount-4x-keystone',
-  P24: 'tp-link-sg1005p-sg105-10-inch-rack-mount',
-  P25: 'tp-link-tl-sg108pe-sf1006p-10-inch-rack-mount',
-  P26: 'lenovo-thinkcentre-tiny-10-inch-rack-mount-keystone',
-  P27: 'lenovo-thinkcentre-m70q-m80q-10-inch-rackmount',
-  P28: 'dell-optiplex-7060-micropc-10-inch-rack-mount',
-  P29: 'hp-elitedesk-800-g3-g4-g5-10-inch-rack-bracket',
-  P30: '10-inch-rack-shelf-universal-universalna-polytsia',
-  P31: 'raspberry-pi-2b-3b-4b-5b-10-inch-rack-mount',
-  P32: 'raspberry-pi-10-inch-rack-mount-ips-tft-12mm-switch',
-  P33: '10-inch-keystone-patchpanel-10-portiv',
-  P34: '10-inch-half-u-keystone-patchpanel-8-portiv',
-  P35: '10-inch-rack-cable-guide-modularni-hachky',
-  P36: '10-inch-server-rack-cable-management-plate',
-  P37: '10-inch-rack-meanwell-lrs-100-12-psu-mount',
-  P38: '35-hard-drive-to-525-drive-bay-adapter',
-  P39: 'starlink-gen-3-pole-mount',
-};
 
 async function loadEntries() {
   const fileNames = (await readdir(productsDir))
@@ -111,36 +70,27 @@ const validProduct = {
 test('every product JSON file passes the schema and collection rules', async () => {
   const entries = await loadEntries();
 
-  assert.equal(entries.length, 53, 'the catalog must keep all 53 products');
-
   const { products, errors } = validateProductCollection(entries);
 
   assert.deepEqual(errors, []);
   assert.equal(products.length, entries.length);
 });
 
-test('P1-P53 filenames and SKUs match; existing published slugs remain stable', async () => {
+test('filenames and SKUs match; every address published so far stays on sale', async () => {
   const entries = await loadEntries();
-  const expectedFiles = Array.from({ length: 53 }, (_, index) => `product-${index + 1}.json`);
-
-  assert.deepEqual(
-    entries.map(({ source }) => source).sort((a, b) => {
-      const aNumber = Number.parseInt(a.match(/\d+/)?.[0] ?? '', 10);
-      const bNumber = Number.parseInt(b.match(/\d+/)?.[0] ?? '', 10);
-      return aNumber - bNumber;
-    }),
-    expectedFiles,
-  );
-
   for (const { source, data } of entries) {
-    const number = Number.parseInt(source.match(/\d+/)?.[0] ?? '', 10);
-    const expectedSku = `P${number}`;
-    assert.equal(data.sku, expectedSku, `${source}: SKU no longer matches its P-number`);
-    if (number <= 39) assert.equal(
-      data.slug,
-      EXPECTED_SLUGS_BY_SKU[expectedSku],
-      `${source}: published product slug changed`,
-    );
+    assert.equal(source, `product-${data.sku.slice(1)}.json`, `${source}: the file is not named after its SKU`);
+  }
+
+  // The list of protected addresses may grow, but loses none of the first 53.
+  for (const sku of EXPECTED_SKUS_IN_CATALOG_ORDER) assert.ok(PUBLISHED_PRODUCTS[sku], `${sku}: its address is no longer protected`);
+  // Products may be added; none of these may vanish, move or become a draft.
+  const bySku = new Map(entries.map(({ data }) => [data.sku, data]));
+  for (const [sku, slug] of Object.entries(PUBLISHED_PRODUCTS)) {
+    const product = bySku.get(sku);
+    assert.ok(product, `${sku}: the published product is gone`);
+    assert.equal(product.slug, slug, `${sku}: published product slug changed`);
+    assert.notEqual(product.publicationStatus, 'draft', `${sku}: the published product became a draft`);
   }
 });
 
@@ -155,8 +105,10 @@ test('merchandising priorities produce the curated catalog order', async () => {
     );
   }
 
-  const actualOrder = entries
-    .map(({ data }) => data)
+  // Only the relative order of these is curated: a new product takes its own
+  // place by its priority.
+  const known = entries.map(({ data }) => data).filter(isOriginal);
+  const actualOrder = [...known]
     .sort(
       (a, b) =>
         b.merchandisingPriority - a.merchandisingPriority ||
@@ -166,7 +118,7 @@ test('merchandising priorities produce the curated catalog order', async () => {
 
   assert.deepEqual(actualOrder, EXPECTED_SKUS_IN_CATALOG_ORDER);
   assert.deepEqual(
-    entries.filter(({ data }) => data.featured).map(({ data }) => data.sku).sort(),
+    known.filter(({ featured }) => featured).map(({ sku }) => sku).sort(),
     ['P1', 'P10', 'P12', 'P2', 'P21', 'P3', 'P5', 'P9'],
   );
 });
@@ -317,6 +269,7 @@ test('every product stores a positive weight unless its SKU is pending', async (
 test('a slicer\'s material use is marked as such and keeps its number and price', async () => {
   // [grams, price]. These cards describe the number by its print profile:
   // plates, filament length or print time. None of these parts was weighed.
+  // A new product is held to the general rules of the schema and the build.
   const expected = {
     P13: [410, 1025], P15: [486, 1215], P17: [638, 1595], P18: [369, 923],
     P19: [30, 75], P20: [79, 198], P24: [79, 198], P25: [88, 220], P27: [223, 558],
@@ -324,7 +277,7 @@ test('a slicer\'s material use is marked as such and keeps its number and price'
   };
   const marked = (await loadEntries())
     .map(({ data }) => data)
-    .filter((product) => product.weightIsMaterialUse);
+    .filter((product) => isOriginal(product) && product.weightIsMaterialUse);
 
   assert.deepEqual(
     Object.fromEntries(marked.map(({ sku, weightGrams, price }) => [sku, [weightGrams, price]])),

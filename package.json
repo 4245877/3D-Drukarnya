@@ -19,7 +19,7 @@
     "check:performance": "node scripts/check-performance.mjs --verify",
     "check:performance:gecko": "node scripts/check-gecko-performance.mjs --verify",
     "check:performance:frames": "node scripts/compare-performance-frames.mjs",
-    "check:drafts": "node scripts/check-draft-preview.mjs",
+    "check:drafts": "node scripts/check-drafts.mjs",
     "check:catalog": "node scripts/check-draft-preview.mjs",
     "validate:data": "node scripts/validate-data.mjs",
     "prices:recalculate": "node scripts/recalculate-prices.mjs",

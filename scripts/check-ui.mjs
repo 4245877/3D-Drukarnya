@@ -2,7 +2,7 @@
 // dependencies are added to the shop. See docs/FINAL-QA-2026-10-30.md.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -12,6 +12,12 @@ const engine = process.env.TANMEK_BROWSER || 'chromium';
 assert.ok(['chromium', 'firefox', 'webkit'].includes(engine), 'TANMEK_BROWSER must be chromium, firefox or webkit');
 // --only=<part of a name> runs the matching scenarios, e.g. the independent ones in WebKit.
 const only = process.argv.find((argument) => argument.startsWith('--only='))?.slice('--only='.length);
+// --short walks a buyer's key actions through dist/ in about a minute. It serves
+// the build itself and answers every outside address here, so that no CDN or
+// messenger can fail it. With --only it runs those scenarios instead.
+const short = process.argv.includes('--short');
+const KEY_ACTIONS = ['mobile menu: keyboard', 'catalog drawer', 'gallery: thumbnails', 'Telegram:', 'product copy', 'SLA request:',
+  'denied clipboard', 'late clipboard', 'rack request:', 'navigation, product sections', 'navigation, mobile menu', '404 portrait: the picture'];
 try {
   browserType = require(process.env.TANMEK_PLAYWRIGHT_MODULE || 'playwright')[engine];
 } catch {
@@ -22,10 +28,23 @@ const executablePath = process.env.TANMEK_BROWSER_PATH || (engine === 'chromium'
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
 ].find(existsSync) : undefined);
-const base = process.env.TANMEK_PREVIEW_URL || 'http://127.0.0.1:4321/3D-Drukarnya/';
+const { BASE_PATH } = await import('../src/data/site.config.mjs');
+let server;
+if (short && !process.env.TANMEK_PREVIEW_URL) {
+  const { preview } = await import('./portrait-preview.mjs');
+  server = preview().listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => { server.once('listening', resolve).once('error', reject); });
+}
+const base = process.env.TANMEK_PREVIEW_URL || `http://127.0.0.1:${server?.address().port ?? 4321}${BASE_PATH}`;
 const output = path.resolve(process.env.TANMEK_UI_OUTPUT || `.contact-qa.tmp/${engine}`);
 await mkdir(output, { recursive: true });
-const product = JSON.parse(await readFile(new URL('../src/data/products/product-1.json', import.meta.url), 'utf8'));
+const directory = new URL('../src/data/products/', import.meta.url);
+const { selectCatalogProducts } = await import('../src/data/publication.mjs');
+// What the tested build must show: every product on sale, however many there are.
+const catalog = selectCatalogProducts(await Promise.all((await readdir(directory)).filter((name) => name.endsWith('.json'))
+  .map(async (name) => JSON.parse(await readFile(new URL(name, directory), 'utf8')))));
+const product = catalog.find(({ sku }) => sku === 'P1');
+const featuredCount = catalog.filter(({ featured }) => featured).length;
 const { CATEGORIES } = await import('../src/data/categories.mjs');
 const { photoSources } = await import('../src/utils/photo-sources.mjs');
 const productRoute = `products/${product.slug}/`;
@@ -39,6 +58,7 @@ const failedRequests = [];
 const cancelledFontRequests = [];
 const noScriptPages = new WeakSet();
 let passed = false;
+let linksTakeTab;
 const browser = await browserType.launch({ executablePath, headless: true });
 // The clipboard of the tests lives in the page: whatever the person at this
 // computer has copied is neither read nor replaced. It copies, refuses, or
@@ -46,6 +66,12 @@ const browser = await browserType.launch({ executablePath, headless: true });
 // script, because Playwright does not promise an order for several.
 async function openContext(options, clipboard = 'copies') {
   const context = await browser.newContext(options);
+  // The routes of a scenario come later and win over this one.
+  if (short) await context.route((url) => url.protocol.startsWith('http') && url.origin !== new URL(base).origin, (route) => {
+    const type = route.request().resourceType();
+    if (type === 'image') return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="960"/>' });
+    return route.fulfill({ contentType: type === 'stylesheet' ? 'text/css' : 'text/plain', body: '' });
+  });
   await context.addInitScript((clipboard) => {
     let text = '';
     const writeText = {
@@ -73,7 +99,7 @@ function observe(page) {
   return page;
 }
 async function scenario(name, run) {
-  if (only && !name.includes(only)) return;
+  if (only ? !name.includes(only) : short && !KEY_ACTIONS.some((part) => name.startsWith(part))) return;
   await run();
   results.push(name);
   console.log(`OK: ${name}`);
@@ -109,7 +135,33 @@ async function openedBy(page, act) {
   await tab.close();
   return url;
 }
+// Chromium starts a middle-button tab before Playwright can answer for it, and
+// the real t.me would be asked. There the address is taken from the press itself.
+async function openedByMiddleButton(page, link) {
+  if (engine !== 'chromium') return openedBy(page, () => link.click({ button: 'middle' }));
+  const [address] = await Promise.all([
+    link.evaluate((link) => new Promise((resolve) => {
+      addEventListener('auxclick', (event) => { event.preventDefault(); resolve(link.href); }, { once: true });
+    })),
+    link.click({ button: 'middle' }),
+  ]);
+  return address;
+}
 const draftIn = (url) => new URL(url).searchParams.get('text');
+// Whether Tab stops at an ordinary link is a setting of the engine, so a page
+// that has nothing to do with the shop is asked. Safari skips links until its
+// owner turns them on, and Playwright's WebKit may do the same.
+async function tabStopsAtLinks() {
+  const context = await browser.newContext();
+  const probe = await context.newPage();
+  await probe.setContent('<button>before</button><a href="#there">link</a><button>after</button>');
+  await probe.locator('button').first().focus();
+  await probe.keyboard.press('Tab');
+  const stop = await probe.evaluate(() => document.activeElement.textContent);
+  await context.close();
+  assert.ok(stop === 'link' || (engine === 'webkit' && stop === 'after'), `the probe: Tab went to "${stop}"`);
+  return stop === 'link';
+}
 async function scrollToElement(page, selector) {
   const target = page.locator(selector).first();
   await target.scrollIntoViewIfNeeded();
@@ -120,6 +172,8 @@ async function scrollToElement(page, selector) {
 }
 
 try {
+  linksTakeTab = await tabStopsAtLinks();
+  console.log(`${engine} ${browser.version()}: Tab ${linksTakeTab ? 'stops at' : 'SKIPS'} ordinary links on a page of its own.`);
   const context = await openContext({ reducedMotion: 'reduce' });
   const page = observe(await context.newPage());
   if (!process.argv.includes('--functional-only')) await scenario('responsive layout: 7 pages × 11 widths (320–2560px)', async () => {
@@ -166,11 +220,8 @@ try {
     }
   });
 
-  if (!process.argv.includes('--functional-only')) await scenario('all 53 product pages load with working contact drafts', async () => {
-    const { readdir } = await import('node:fs/promises');
-    const files = await readdir(new URL('../src/data/products/', import.meta.url));
-    for (const file of files.filter((f) => f.endsWith('.json'))) {
-      const item = JSON.parse(await readFile(new URL(`../src/data/products/${file}`, import.meta.url), 'utf8'));
+  if (!process.argv.includes('--functional-only')) await scenario('all product pages load with working contact drafts', async () => {
+    for (const item of catalog) {
       const response = await context.request.get(new URL(`products/${item.slug}/`, base).href);
       assert.equal(response.status(), 200);
       const html = await response.text();
@@ -180,18 +231,54 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await go(page);
-  await scenario('mobile menu: keyboard, Escape, outside click', async () => {
+  const menuOf = (page) => {
     const burger = page.locator('.site-header__burger');
-    await burger.focus(); await page.keyboard.press('Enter');
-    assert.equal(await burger.getAttribute('aria-expanded'), 'true');
-    await page.keyboard.press('Tab');
-    assert.equal(await page.evaluate(() => document.activeElement.classList.contains('site-header__drawer-link')), true);
-    await page.keyboard.press('Escape');
-    assert.equal(await burger.getAttribute('aria-expanded'), 'false');
-    assert.equal(await burger.evaluate((el) => el === document.activeElement), true);
-    await burger.click();
-    await page.mouse.click(8, 800);
-    assert.equal(await burger.getAttribute('aria-expanded'), 'false');
+    const links = page.locator('#site-header-menu a');
+    const expanded = (open) => page.waitForFunction((open) => document.querySelector('.site-header__burger').getAttribute('aria-expanded') === String(open), open, { timeout: 5000 });
+    return {
+      burger, links, expanded,
+      openWithKeys: async () => { await burger.focus(); await page.keyboard.press('Enter'); await expanded(true); },
+      walk: async () => {
+        const count = await links.count();
+        assert.ok(count > 0);
+        for (let i = 0; i < count; i++) {
+          await page.keyboard.press('Tab');
+          assert.equal(await links.evaluateAll((els) => els.indexOf(document.activeElement)), i, `Tab ${i + 1}`);
+        }
+        await expanded(true);
+      },
+      escape: async () => {
+        await page.keyboard.press('Escape'); await expanded(false);
+        assert.equal(await burger.evaluate((el) => el === document.activeElement), true, 'Escape returns the focus');
+      },
+    };
+  };
+  await scenario('mobile menu: keyboard, Escape, outside click', async () => {
+    const { burger, links, expanded, openWithKeys, walk, escape } = menuOf(page);
+    await openWithKeys();
+    if (linksTakeTab) await walk();
+    else {
+      // Tab passes the links by, as it does on the probe, so the focus leaves
+      // the menu, which closes behind it.
+      await page.keyboard.press('Tab'); await expanded(false);
+      assert.equal(await links.evaluateAll((els) => els.includes(document.activeElement)), false);
+      await openWithKeys(); await links.last().focus();
+    }
+    await escape();
+    await burger.click(); await expanded(true);
+    await page.mouse.click(8, 800); await expanded(false);
+  });
+  // An addition for an engine that skips links: a tabindex, which the shop does
+  // not have, makes them stops. This shows the order of the menu and no more; how
+  // the menu behaves in a real Safari still has to be seen in Safari.
+  if (!linksTakeTab) await scenario('mobile menu: keyboard, IMITATION with a tabindex added by this test (not Safari): the order of the links', async () => {
+    const altered = await openContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const imitation = observe(await altered.newPage());
+    await go(imitation);
+    const { links, openWithKeys, walk, escape } = menuOf(imitation);
+    await links.evaluateAll((els) => els.forEach((el) => { el.tabIndex = 0; }));
+    await openWithKeys(); await walk(); await escape();
+    await altered.close();
   });
 
   await scenario('catalog drawer after deep scroll: viewport bounds, focus trap, filters, Escape', async () => {
@@ -201,11 +288,12 @@ try {
     const drawer = page.locator('[data-catalog-sidebar]');
     // Even a reduced-motion transition needs a rendering frame. Measure the
     // open panel, rather than racing its first style update after the click.
-    await page.waitForFunction(() => document.querySelector('[data-catalog-sidebar]').getBoundingClientRect().left >= -1);
+    const inPlace = () => page.waitForFunction(() => document.querySelector('[data-catalog-sidebar]').getBoundingClientRect().left >= -1);
+    await inPlace();
     const box = await drawer.boundingBox();
     assert.ok(Math.abs(box.y) < 2 && box.height >= 840 && box.x >= -1, JSON.stringify(box));
     assert.equal(await drawer.getAttribute('aria-modal'), 'true');
-    assert.equal(await drawer.evaluate((el) => el.tagName), 'SECTION', 'an aside may not become a dialog');
+    assert.notEqual(await drawer.evaluate((el) => el.tagName), 'ASIDE', 'an aside may not become a dialog');
     const focus = () => page.evaluate(() => {
       const { activeElement } = document, panel = document.querySelector('[data-catalog-sidebar]');
       if (!panel.contains(activeElement)) return activeElement.matches('[data-catalog-sidebar-open]') ? 'trigger' : 'outside';
@@ -226,7 +314,7 @@ try {
     assert.equal(await focus(), await drawer.locator('a').last().evaluate((el) => el.textContent.trim()));
     await page.keyboard.press('Escape');
     assert.equal(await focus(), 'trigger');
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter'); await inPlace();
     assert.equal(await focus(), 'close', 'opened with the keyboard');
     await page.keyboard.press('Escape');
     // Closed or widened before the first frame: nothing comes late.
@@ -246,14 +334,14 @@ try {
     await drawer.locator('[data-catalog-filter="featured"]').click();
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
     const featured = await page.locator('[data-catalog-item]:not([hidden])').count();
-    assert.ok(featured > 0 && featured < 53);
+    assert.equal(featured, featuredCount);
     assert.equal(await page.locator('[data-catalog-item]:not([hidden])[data-catalog-featured="false"]').count(), 0);
     await trigger.click();
     await drawer.locator('[data-catalog-filter="category"]').first().click();
     const categories = await page.locator('[data-catalog-item]:not([hidden])').evaluateAll((els) => [...new Set(els.map((el) => el.dataset.catalogCategory))]);
     assert.equal(categories.length, 1);
     await trigger.click(); await drawer.locator('[data-catalog-filter="all"]').click();
-    assert.equal(await page.locator('[data-catalog-item]:not([hidden])').count(), 53);
+    assert.equal(await page.locator('[data-catalog-item]:not([hidden])').count(), catalog.length);
     await trigger.click(); await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => document.body.classList.contains('catalog-drawer-open')), false);
     assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
@@ -273,7 +361,8 @@ try {
     await page.keyboard.press('End'); assert.equal(await page.locator('[data-gallery-current]').textContent(), String(await thumbs.count()));
     await shot(page, 'gallery-mobile');
     await page.keyboard.press('Escape');
-    assert.equal(await open.evaluate((el) => el === document.activeElement), true);
+    // The dialog reports its closing in a task of its own, in WebKit a frame later.
+    await page.waitForFunction(() => document.activeElement.matches('[data-gallery-open]'), null, { timeout: 5000 });
   });
 
   await scenario('Telegram: seller, Unicode product draft, canonical URL, browser fallback and new tab', async () => {
@@ -361,6 +450,12 @@ try {
   await answerChats(orders);
   const buyer = observe(await orders.newPage());
   const chat = 'https://t.me/M4245877';
+  // The shop puts the plain address back in a task right after the press, which a
+  // busy computer may run later than the test's next line.
+  const atRest = (link, label) => link.evaluate((link, chat) => new Promise((resolve) => {
+    const start = performance.now();
+    (function look() { if (link.href === chat || performance.now() - start > 5000) resolve(link.href); else setTimeout(look, 10); })();
+  }), chat).then((address) => assert.equal(address, chat, `${label}: the buyer's text stays in the link`));
   await scenario('SLA request: a broken field opens, shows and copies nothing; the bounds give one text', async () => {
     const tabs = [];
     orders.on('page', (tab) => tabs.push(tab));
@@ -390,12 +485,15 @@ try {
       await buyer.locator('#sla-quantity').fill(quantity);
       const text = await preview.inputValue();
       assert.ok(text.includes(`\nКількість: ${quantity} шт.\n`), text);
-      for (const [way, follow] of Object.entries(ways)) assert.equal(draftIn(await openedBy(buyer, follow)), text, `${quantity}, ${way}`);
-      assert.equal(await link.getAttribute('href'), chat);
+      for (const [way, follow] of Object.entries(ways)) {
+        const address = way === 'middle button' ? await openedByMiddleButton(buyer, link) : await openedBy(buyer, follow);
+        assert.equal(draftIn(address), text, `${quantity}, ${way}`);
+        await atRest(link, `${quantity}, ${way}`);
+      }
     }
     await buyer.locator('#sla-quantity').fill('');
     assert.equal(await openedBy(buyer, () => buyer.locator('[data-sla-form] a', { hasText: 'Написати без запиту' }).click()), chat);
-    assert.equal(tabs.length, 7, 'a broken request opened a chat');
+    assert.equal(tabs.length, engine === 'chromium' ? 5 : 7, 'a broken request opened a chat');
   });
 
   await scenario('late clipboard answer: an edited SLA request keeps its status, text and focus', async () => {
@@ -479,8 +577,7 @@ try {
         return addresses;
       }, form);
       assert.deepEqual(followed.map((url) => draftIn(url).match(/(\d+) шт/)[1]), ['2', '2', '7', '3']);
-      await buyer.waitForTimeout(100);
-      assert.equal(await link.getAttribute('href'), chat, `${route || 'home'}: the buyer's text stays in the link`);
+      await atRest(link, route || 'home');
     }
   });
 
@@ -534,7 +631,7 @@ try {
       const text = await copied();
       assert.ok(text.includes(exact));
       assert.equal(draftIn(await openedBy(buyer, () => link.click())), text);
-      assert.equal(await link.getAttribute('href'), chat);
+      await atRest(link, route || 'home');
     }
   });
   await orders.close();
@@ -665,7 +762,7 @@ try {
     await shopper.locator('[data-wishes]').fill('Місце для кабелів');
     await shopper.locator('[data-catalog-filter="featured"]').click();
     const left = await state();
-    assert.ok(left.shown === 8 && left.rows.length === 2 && left.request.includes('210,5 × 44 × 130 мм') && left.request.includes('Місце для кабелів'), JSON.stringify(left));
+    assert.ok(left.shown === featuredCount && left.rows.length === 2 && left.request.includes('210,5 × 44 × 130 мм') && left.request.includes('Місце для кабелів'), JSON.stringify(left));
     assert.equal(left.url, empty.url, 'the filter or the list is in the address');
     assert.equal(await shopper.evaluate(() => history.length), entries, 'extra history entries');
     await shopper.locator('[data-catalog-item]:not([hidden]) h3 a').first().scrollIntoViewIfNeeded();
@@ -763,8 +860,8 @@ try {
         return { inPage: target !== document.body, inMenu: Boolean(target.closest('#site-header-menu, .site-header__burger')), covered };
       });
       assert.equal(focus.inMenu, false, `${key}: the focus was pulled back`);
-      // WebKit skips links, so nothing comes before the menu button there.
-      if (engine !== 'webkit' || focus.inPage) assert.deepEqual(focus, { inPage: true, inMenu: false, covered: false }, key);
+      // Where Tab skips links, nothing comes before the menu button.
+      if (linksTakeTab || focus.inPage) assert.deepEqual(focus, { inPage: true, inMenu: false, covered: false }, key);
     }
     await go(phone); await burger.click(); await menu.locator('a').first().focus();
     await phone.keyboard.press('Escape'); await isOpen(false, 'Escape');
@@ -852,6 +949,31 @@ try {
       await motion.locator('.portrait').screenshot({ path: path.join(output, `${name}.png`) });
     }
   });
+  await scenario('404 portrait: the picture is there without JavaScript, with reduced motion and for any missing address', async () => {
+    for (const [way, options] of [['ordinary', {}], ['reduced motion', { reducedMotion: 'reduce' }], ['no JavaScript', { javaScriptEnabled: false }]]) {
+      const lost = await openContext({ viewport: { width: 390, height: 844 }, ...options });
+      const visitor = observe(await lost.newPage());
+      if (way === 'no JavaScript') noScriptPages.add(visitor);
+      await go(visitor, '404.html');
+      const layers = visitor.locator('.portrait img');
+      assert.deepEqual(await layers.evaluateAll((els) => els.map((el) => [el.className.split(' ').at(-1), el.complete && el.naturalWidth > 0])),
+        [['portrait__ear--left', true], ['portrait__ear--right', true], ['portrait__base', true], ['portrait__blink', true]], way);
+      const figure = visitor.locator('.portrait__base');
+      assert.equal(await figure.isVisible(), true, way);
+      assert.ok(await figure.evaluate((el) => { const box = el.getBoundingClientRect(); return box.width > 200 && Math.abs(box.width / box.height - el.naturalWidth / el.naturalHeight) < 0.02; }), `${way}: the proportions`);
+      const moving = await visitor.locator('.portrait__body, .portrait__ear, .portrait__blink, .not-found__portrait').evaluateAll((els) => els.filter((el) => getComputedStyle(el).animationName !== 'none').length);
+      if (way !== 'no JavaScript') assert.equal(moving, way === 'ordinary' ? 5 : 0, way);
+      await noOverflow(visitor, `404, ${way}`);
+      if (way === 'ordinary') {
+        // Not observed: the browser itself reports the status as an error.
+        const stray = await lost.newPage();
+        const response = await stray.goto(new URL('missing/a/b/', base).href, { waitUntil: 'load' });
+        assert.equal(response.status(), 404);
+        assert.ok(await stray.locator('.portrait__base').evaluate((el) => el.complete && el.naturalWidth > 0), 'a deep address loses the picture');
+      }
+      await lost.close();
+    }
+  });
   await go(motion, productRoute);
   await scenario('messenger hover, press, keyboard focus and pill shape', async () => {
     for (const type of ['telegram', 'viber']) {
@@ -933,7 +1055,7 @@ try {
     await motion.locator('[data-catalog-filter="all"]').click();
     await motion.waitForTimeout(1100);
     assert.equal(await motion.locator('.is-entering').count(), 0);
-    assert.equal(await motion.locator('[data-catalog-item]:not([hidden])').count(), 53);
+    assert.equal(await motion.locator('[data-catalog-item]:not([hidden])').count(), catalog.length);
     assert.equal(await motion.locator('[data-catalog-item].reveal-pending').count(), 0);
     await scrollToElement(motion, '[data-sla-mechanism]');
     await motion.waitForTimeout(250);
@@ -1011,8 +1133,13 @@ try {
       await visitor.goto(base, { waitUntil: 'commit' });
       await visitor.waitForFunction(() => window.faint?.frames > 30);
       assert.equal(await visitor.evaluate(() => window.faint.lowest), 1, `${width}px: first frames`);
-      // The page is open for longer than its entrances take.
-      await visitor.waitForFunction(() => document.timeline.currentTime > 1500);
+      // The page is open for longer than its entrances take, from the moment they
+      // began: over a slow network that is long after the document did. The rack's
+      // lights are paused here and never begin.
+      await visitor.waitForFunction(() => {
+        const entrances = document.querySelector('.catalog-hero').getAnimations({ subtree: true }).filter((animation) => animation.effect.getTiming().iterations === 1 && animation.playState !== 'paused');
+        return entrances.length > 0 && entrances.every(({ startTime }) => startTime !== null && document.timeline.currentTime - startTime > 1500);
+      });
       for (const reducedMotion of ['no-preference', 'reduce']) {
         await visitor.emulateMedia({ reducedMotion });
         await visitor.waitForFunction((name) => getComputedStyle(document.querySelector('.leaf')).animationName === name, reducedMotion === 'reduce' ? 'none' : 'leafDrift');
@@ -1024,14 +1151,11 @@ try {
     }
   });
 
-  await scenario('reduced motion: portrait, ambient effects and messenger hover are still', async () => {
+  await scenario('reduced motion: ambient effects and messenger hover are still', async () => {
     await page.setViewportSize({ width: 1440, height: 1000 }); await go(page);
     assert.equal(await page.locator('.portrait').count(), 0);
     assert.equal(await page.locator('.leaf').evaluateAll((els) => els.every((el) => getComputedStyle(el).animationName === 'none')), true);
     assert.equal(await page.locator('.catalog-hero__rack').evaluate((el) => getComputedStyle(el).transform), 'none');
-    await go(page, '404.html');
-    assert.equal(await page.locator('.portrait__body, .portrait__ear, .portrait__blink').count(), 4);
-    assert.equal(await page.locator('.portrait__body, .portrait__ear, .portrait__blink, .not-found__portrait').evaluateAll((els) => els.every((el) => getComputedStyle(el).animationName === 'none')), true);
     await go(page, productRoute); await page.locator('#product-contact [data-telegram-link]').hover();
     assert.equal(await page.locator('#product-contact [data-telegram-link] svg').evaluate((el) => getComputedStyle(el).animationName), 'none');
     await page.setViewportSize({ width: 390, height: 844 });
@@ -1176,7 +1300,7 @@ try {
   await scenario('no JavaScript: all products, native mobile menu, contacts, gallery links and SLA fallback', async () => {
     await go(native);
     assert.equal(await native.locator('.portrait').count(), 0);
-    assert.equal(await native.locator('[data-catalog-item]').count(), 53);
+    assert.equal(await native.locator('[data-catalog-item]').count(), catalog.length);
     assert.equal(await native.locator('.reveal-pending').count(), 0);
     assert.equal(await native.locator('.site-header__burger').isVisible(), false, 'do not expose an inert burger without JS');
     await native.locator('.site-header__native-menu summary').click();
@@ -1193,19 +1317,18 @@ try {
     await go(native, 'sla/');
     assert.equal(await native.locator('[data-sla-basic] [data-telegram-link]').isVisible(), true);
     assert.equal(await native.locator('[data-sla-form]').isVisible(), false);
-    await go(native, '404.html');
-    assert.equal(await native.locator('.portrait__base').isVisible(), true);
-    await noOverflow(native, 'no JS 404');
   });
   await noJs.close();
 
   assert.ok(results.length > 0, `--only=${only} matches no scenario`);
+  if (short && !only) for (const part of KEY_ACTIONS) assert.ok(results.some((name) => name.startsWith(part)), `no key action "${part}"`);
   assert.deepEqual(pageErrors, [], 'browser runtime errors');
   assert.deepEqual(consoleErrors, [], 'browser console errors');
   assert.deepEqual(failedRequests, [], 'failed network requests');
   passed = true;
   console.log(`PASS: ${results.length} scenarios. Screenshots: ${output}`);
 } finally {
-  await writeFile(path.join(output, 'results.json'), JSON.stringify({ status: passed ? 'passed' : 'failed', engine, browser: browser.version(), functionalOnly: process.argv.includes('--functional-only'), results, pageErrors, consoleErrors, failedRequests, cancelledFontRequests }, null, 2));
+  await writeFile(path.join(output, 'results.json'), JSON.stringify({ status: passed ? 'passed' : 'failed', engine, browser: browser.version(), linksTakeTab, functionalOnly: process.argv.includes('--functional-only'), short, only, results, pageErrors, consoleErrors, failedRequests, cancelledFontRequests }, null, 2));
   await browser.close();
+  server?.close();
 }
