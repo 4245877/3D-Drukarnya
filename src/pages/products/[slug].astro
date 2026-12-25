@@ -797,29 +797,36 @@ const structuredData = graph([
       // A jump names its section itself: the target may be the rail, or too
       // close to the end of the page to reach the top. The highlight holds
       // while the page travels there and until the reader scrolls on.
+      const onScreen = () => {
+        const target = sections.find(({ link }) => link === chosen)?.section.getBoundingClientRect();
+        // An edge at the very bottom is not yet the section.
+        return target && target.bottom > 0 && target.top < window.innerHeight * 0.75;
+      };
       const settle = () => {
         landing = undefined;
         window.clearTimeout(settling);
-        settling = window.setTimeout(() => {
-          const target = sections.find(({ link }) => link === chosen)?.section.getBoundingClientRect();
-          // Interrupted, or returned to another place than the address names:
-          // the target is off screen or has only its edge at the bottom.
-          if (!target || target.bottom < 0 || target.top > window.innerHeight * 0.75) {
+        // A busy page is late with its scroll events: the pause means a stop
+        // only if the next frame brings no scroll either.
+        const pause = window.setTimeout(() => requestAnimationFrame(() => {
+          if (pause !== settling) return;
+          // Interrupted, or returned to another place than the address names.
+          if (!onScreen()) {
             chosen = undefined;
             update();
           }
           landing = window.scrollY;
-        }, 200);
+        }), 200);
+        settling = pause;
       };
 
       const follow = (hash: string) => {
+        settling = 0;
+        landing = undefined;
         chosen = sections.find(({ link }) => link.hash === hash)?.link;
-        if (chosen) {
-          setActive(chosen);
-          settle();
-        } else {
-          update();
-        }
+        if (!chosen) return update();
+        setActive(chosen);
+        // A target off screen is still to be scrolled to, however late.
+        if (onScreen()) settle();
       };
 
       for (const { link } of sections) {
@@ -863,7 +870,10 @@ const structuredData = graph([
       );
 
       for (const { section } of sections) observer.observe(section);
-      if (window.location.hash) follow(window.location.hash);
+      if (window.location.hash) {
+        follow(window.location.hash);
+        settle();
+      }
     }
   }
 

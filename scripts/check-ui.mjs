@@ -69,7 +69,7 @@ function observe(page) {
     if (/downloadable font: download failed.*status=2152398850/.test(entry.message)) cancelledFontRequests.push(entry);
     else consoleErrors.push(entry);
   });
-  page.on('requestfailed', (r) => { if (!['net::ERR_ABORTED', 'NS_BINDING_ABORTED'].includes(r.failure()?.errorText)) failedRequests.push({ url: r.url(), error: r.failure()?.errorText }); });
+  page.on('requestfailed', (r) => { if (!['net::ERR_ABORTED', 'NS_BINDING_ABORTED', 'Load request cancelled'].includes(r.failure()?.errorText)) failedRequests.push({ url: r.url(), error: r.failure()?.errorText }); });
   return page;
 }
 async function scenario(name, run) {
@@ -561,14 +561,18 @@ try {
         await reader.setViewportSize({ width, height });
       }
       if (width !== 1024) {
-        // A smooth jump marks its link at once and for good, also when pressed
-        // twice; one that the reader stops gives way to the text on screen.
+        // A smooth jump marks its link at once and for good, also on a busy
+        // page and when pressed twice; one that the reader stops gives way to
+        // the text on screen.
         await reader.emulateMedia({ reducedMotion: 'no-preference' });
         const jump = (stopped) => reader.evaluate(async ([hash, stopped]) => {
           const link = document.querySelector(`[data-product-nav] a[href="${hash}"]`);
           const marks = [];
           scrollTo({ top: 0, behavior: 'instant' });
+          await new Promise((resolve) => setTimeout(resolve, 100)); // At rest.
           link.click();
+          await new Promise((resolve) => setTimeout(resolve));
+          for (const start = performance.now(); performance.now() - start < 300;);
           for (let still = 0, halfway = false, y = 0; still < 30; still = scrollY === y ? still + 1 : 0, y = scrollY) {
             await new Promise((resolve) => setTimeout(resolve, 16));
             const { hash: mark } = document.querySelector('[data-product-nav] [aria-current="true"]');
@@ -589,8 +593,10 @@ try {
       const end = await reader.locator(kit).evaluate((el) => el.getBoundingClientRect().top + scrollY);
       // The bar sticks: only from the top does its offset tell where it starts.
       for (let y = await reader.locator('[data-product-nav]').evaluate((el) => { scrollTo(0, 0); return el.offsetTop; }); y < end; y += 120) {
-        await reader.evaluate((y) => scrollTo(0, y), y);
-        await reader.waitForTimeout(60);
+        await reader.evaluate((y) => new Promise((resolve) => {
+          scrollTo(0, y);
+          requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve)));
+        }), y);
         const link = await marked();
         if (link !== seen.at(-1)) seen.push(link);
       }
