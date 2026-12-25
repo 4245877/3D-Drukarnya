@@ -205,9 +205,44 @@ try {
     const box = await drawer.boundingBox();
     assert.ok(Math.abs(box.y) < 2 && box.height >= 840 && box.x >= -1, JSON.stringify(box));
     assert.equal(await drawer.getAttribute('aria-modal'), 'true');
-    const last = drawer.locator('a').last();
-    await last.focus(); await page.keyboard.press('Tab');
-    assert.equal(await drawer.evaluate((el) => el.contains(document.activeElement)), true);
+    assert.equal(await drawer.evaluate((el) => el.tagName), 'SECTION', 'an aside may not become a dialog');
+    const focus = () => page.evaluate(() => {
+      const { activeElement } = document, panel = document.querySelector('[data-catalog-sidebar]');
+      if (!panel.contains(activeElement)) return activeElement.matches('[data-catalog-sidebar-open]') ? 'trigger' : 'outside';
+      const box = activeElement.getBoundingClientRect();
+      return box.left >= 0 && getComputedStyle(activeElement).visibility === 'visible' ? activeElement.textContent.trim() || 'close' : 'hidden';
+    });
+    assert.equal(await focus(), 'close', 'opened with the mouse');
+    const stops = await drawer.locator('a, button').count();
+    for (const key of ['Tab', 'Shift+Tab']) {
+      const lap = [];
+      for (let i = 0; i < stops; i++) { await page.keyboard.press(key); lap.push(await focus()); }
+      assert.equal(new Set(lap).size, stops, `${key}: ${lap}`);
+      assert.ok(lap.at(-1) === 'close' && !lap.some((stop) => ['outside', 'trigger', 'hidden'].includes(stop)), `${key}: ${lap}`);
+    }
+    // A tap on plain text leaves the focus nowhere, the next Tab stays inside.
+    await page.locator('#catalog-sidebar-title').click();
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await focus(), await drawer.locator('a').last().evaluate((el) => el.textContent.trim()));
+    await page.keyboard.press('Escape');
+    assert.equal(await focus(), 'trigger');
+    await page.keyboard.press('Enter');
+    assert.equal(await focus(), 'close', 'opened with the keyboard');
+    await page.keyboard.press('Escape');
+    // Closed or widened before the first frame: nothing comes late.
+    const locked = () => page.evaluate(() => document.body.classList.contains('catalog-drawer-open'));
+    await trigger.evaluate((el) => { el.click(); document.querySelector('[data-catalog-sidebar-close]').click(); });
+    await page.waitForTimeout(200);
+    assert.deepEqual([await focus(), await locked()], ['trigger', false], 'closed at once');
+    await trigger.click();
+    await page.setViewportSize({ width: 1024, height: 844 });
+    await page.waitForFunction(() => !document.body.classList.contains('catalog-drawer-open'));
+    assert.deepEqual(await drawer.evaluate((el) => [el.getAttribute('role'), el.getAttribute('aria-modal'), el.inert, el.getAttribute('aria-labelledby')]), [null, null, false, 'catalog-sidebar-title'], 'a plain named area on a wide page');
+    assert.match(await focus(), /^Усі товари/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(() => document.querySelector('[data-catalog-sidebar]').inert);
+    assert.deepEqual([await focus(), await locked()], ['trigger', false], '390 → 1024 → 390px');
+    await trigger.click();
     await drawer.locator('[data-catalog-filter="featured"]').click();
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
     const featured = await page.locator('[data-catalog-item]:not([hidden])').count();
@@ -741,6 +776,44 @@ try {
     await narrow.close();
   });
 
+  await scenario('guide tables at 390px: reached with Tab, scrolled with arrows, named; the footer year is readable', async () => {
+    const guides = [['10-inch-vs-19-inch-rack', 3], ['diy-nas-case-guide', 3], ['homelab-starter-rack', 3], ['petg-vs-pla-for-racks', 3], ['rack-units-1u-2u-3u', 4]];
+    const phone = await openContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const reader = observe(await phone.newPage());
+    for (const [guide, columns] of guides) {
+      await go(reader, `guides/${guide}/`);
+      const table = reader.locator('.content-table-wrap');
+      const step = async (key) => {
+        await reader.keyboard.press(key);
+        return table.evaluate((el) => (document.activeElement === el ? 'table' : el.compareDocumentPosition(document.activeElement) & Node.DOCUMENT_POSITION_FOLLOWING ? 'after' : 'before'));
+      };
+      let place;
+      for (let i = 0; i < 40 && place !== 'table'; i++) { place = await step('Tab'); assert.notEqual(place, 'after', `${guide}: Tab passes the table`); }
+      const look = await table.evaluate((el) => ({
+        ring: getComputedStyle(el).outlineStyle,
+        name: document.getElementById(el.getAttribute('aria-labelledby')).tagName,
+        columns: el.querySelectorAll('thead th').length,
+        hidden: el.scrollWidth - el.clientWidth,
+      }));
+      assert.ok(look.hidden > 0, `${guide}: nothing to scroll`);
+      assert.deepEqual({ ...look, hidden: 0 }, { ring: 'solid', name: 'H2', columns, hidden: 0 }, guide);
+      for (let i = 0; i < Math.ceil(look.hidden / 20); i++) await reader.keyboard.press('ArrowRight');
+      await reader.waitForFunction(() => { const el = document.querySelector('.content-table-wrap'); return el.scrollLeft >= el.scrollWidth - el.clientWidth - 1; });
+      await noOverflow(reader, guide);
+      assert.equal(await step('Tab'), 'after', guide);
+      await table.focus();
+      assert.equal(await step('Shift+Tab'), 'before', guide);
+    }
+    const [year, footer] = await reader.locator('.site-footer__meta span').evaluate((el) => {
+      const channels = (color) => color.match(/[\d.]+/g).map(Number);
+      const ground = channels(getComputedStyle(el.closest('.site-footer')).backgroundColor);
+      const [r, g, b, alpha = 1] = channels(getComputedStyle(el).color);
+      return [[r, g, b].map((value, i) => Math.round(value * alpha + ground[i] * (1 - alpha))).join(), ground.join()];
+    });
+    assert.ok(contrast(year, footer) >= 4.5, `footer year: ${contrast(year, footer).toFixed(2)}`);
+    await phone.close();
+  });
+
   const animated = await openContext({ viewport: { width: 1440, height: 1000 } });
   const motion = observe(await animated.newPage());
   await go(motion);
@@ -917,6 +990,39 @@ try {
     assert.ok(count <= 1, `rapid gallery activation queued ${count} animations`);
   });
   await animated.close();
+
+  await scenario('reduced motion: the first screen is whole from its first frame, switching the setting replays nothing', async () => {
+    for (const width of [390, 1440]) {
+      const calm = await openContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+      // Frames are watched from the start of the document, not after networkidle.
+      await calm.addInitScript(() => {
+        window.faint = { frames: 0, lowest: 1 };
+        const look = () => {
+          const parts = document.querySelectorAll('.catalog-hero__title, .catalog-hero__actions, .catalog-hero__rack');
+          if (parts.length === 3) {
+            window.faint.frames++;
+            for (const part of parts) window.faint.lowest = Math.min(window.faint.lowest, Number(getComputedStyle(part).opacity));
+          }
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+      const visitor = observe(await calm.newPage());
+      await visitor.goto(base, { waitUntil: 'commit' });
+      await visitor.waitForFunction(() => window.faint?.frames > 30);
+      assert.equal(await visitor.evaluate(() => window.faint.lowest), 1, `${width}px: first frames`);
+      // The page is open for longer than its entrances take.
+      await visitor.waitForFunction(() => document.timeline.currentTime > 1500);
+      for (const reducedMotion of ['no-preference', 'reduce']) {
+        await visitor.emulateMedia({ reducedMotion });
+        await visitor.waitForFunction((name) => getComputedStyle(document.querySelector('.leaf')).animationName === name, reducedMotion === 'reduce' ? 'none' : 'leafDrift');
+        await visitor.evaluate(() => { window.faint.frames = 0; });
+        await visitor.waitForFunction(() => window.faint.frames > 30);
+      }
+      assert.equal(await visitor.evaluate(() => window.faint.lowest), 1, `${width}px: the setting is switched`);
+      await calm.close();
+    }
+  });
 
   await scenario('reduced motion: portrait, ambient effects and messenger hover are still', async () => {
     await page.setViewportSize({ width: 1440, height: 1000 }); await go(page);

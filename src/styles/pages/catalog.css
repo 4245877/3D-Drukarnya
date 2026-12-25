@@ -1412,6 +1412,21 @@ html:not(.motion-suspended) .is-live .rack-cable-window {
   }
 
   .catalog-hero__sun-spin { animation: none; }
+
+  /* The global 0.01ms would let every control inherit the panel's visibility
+     by a transition of its own, still hidden when the script focuses it. */
+  .catalog-sidebar * { transition: none; }
+
+  /* The entrances are over before the first frame: with no delay at all that
+     frame would still be empty, and "animation: none" would replay them when
+     the setting is switched back on an open page. */
+  .catalog-hero__eyebrow,
+  .catalog-hero__title,
+  .catalog-hero__title .highlight::after,
+  .catalog-hero__subtitle,
+  .catalog-hero__actions,
+  .catalog-hero__facts,
+  .catalog-hero__rack { animation-delay: -1ms; }
 }
 
 /* ── Print ────────────────────────────────────────────────── */

@@ -262,7 +262,7 @@ const structuredData = graph([
           {/* Head / body / foot, in that order: as a drawer the panel is a
               full-height column whose head and foot are pinned, so the close
               button and the category link never scroll out of reach. */}
-          <aside
+          <section
             id="catalog-sidebar"
             class="catalog-sidebar"
             aria-labelledby="catalog-sidebar-title"
@@ -361,7 +361,7 @@ const structuredData = graph([
                 Усі категорії
               </a>
             </div>
-          </aside>
+          </section>
 
           <button
             class="catalog-sidebar-backdrop"
@@ -584,7 +584,8 @@ const structuredData = graph([
               }
             }
 
-            requestAnimationFrame(() => sidebarClose.focus());
+            // At once: a later moment could find the drawer closed again.
+            sidebarClose.focus({ preventScroll: true });
           } else if (mobileQuery.matches) {
             // Move focus out before hiding/inerting the drawer. Otherwise
             // browsers correctly reject aria-hidden on a focused subtree.
@@ -622,10 +623,9 @@ const structuredData = graph([
             sidebar.removeAttribute('aria-modal');
 
             if (wasOpen || focusWasInSidebar || focusWasOnTrigger) {
-              const activeFilter = filterButtons.find(
-                (button) => button.getAttribute('aria-pressed') === 'true',
-              );
-              requestAnimationFrame(() => activeFilter?.focus());
+              filterButtons
+                .find((button) => button.getAttribute('aria-pressed') === 'true')
+                ?.focus();
             }
           }
         };
@@ -832,19 +832,13 @@ const structuredData = graph([
 
           if (event.key !== 'Tab') return;
 
+          // Every step is made here, not only the one at the edge: after a tap
+          // on plain text, and in Safari past its links, Tab would leave.
+          event.preventDefault();
           const focusable = focusableInDrawer();
-
-          const first = focusable[0];
-          const last = focusable.at(-1);
-          if (!first || !last) return;
-
-          if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last.focus();
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first.focus();
-          }
+          const index = focusable.indexOf(document.activeElement as HTMLElement);
+          const next = event.shiftKey ? Math.max(index, 0) - 1 : (index + 1) % focusable.length;
+          focusable.at(next)?.focus();
         });
 
         mobileQuery.addEventListener('change', syncDrawerMode);

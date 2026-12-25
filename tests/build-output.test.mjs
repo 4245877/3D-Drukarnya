@@ -131,7 +131,7 @@ test('production build generates every product page and the sitemap', async (t) 
     const hasAttribute = (tag, name) =>
       new RegExp(`\\s${name}(?=[\\s=>])`, 'i').test(tag);
 
-    const sidebar = openingTag('aside', 'data-catalog-sidebar');
+    const sidebar = openingTag('section', 'data-catalog-sidebar');
     assert.ok(sidebar, 'catalog sidebar is missing');
     assert.equal(attribute(sidebar, 'id'), 'catalog-sidebar');
     assert.equal(attribute(sidebar, 'aria-labelledby'), 'catalog-sidebar-title');
