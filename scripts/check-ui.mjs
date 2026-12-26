@@ -1,5 +1,6 @@
-// Optional browser QA. Use an existing Playwright installation; no runtime
-// dependencies are added to the shop. See docs/FINAL-QA-2026-10-30.md.
+// Browser QA. playwright-core, a development dependency, drives the Edge or Chrome
+// that is already installed; nothing of it reaches the shop. Firefox and WebKit
+// need an existing Playwright installation. See docs/FINAL-QA-2026-10-30.md.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
@@ -19,14 +20,15 @@ const short = process.argv.includes('--short');
 const KEY_ACTIONS = ['mobile menu: keyboard', 'catalog drawer', 'gallery: thumbnails', 'Telegram:', 'product copy', 'SLA request:',
   'denied clipboard', 'late clipboard', 'rack request:', 'navigation, product sections', 'navigation, mobile menu', '404 portrait: the picture'];
 try {
-  browserType = require(process.env.TANMEK_PLAYWRIGHT_MODULE || 'playwright')[engine];
+  browserType = require(process.env.TANMEK_PLAYWRIGHT_MODULE || 'playwright-core')[engine];
 } catch {
-  console.error('Playwright is optional. Set TANMEK_PLAYWRIGHT_MODULE to an existing installation; see docs/FINAL-QA-2026-10-30.md.');
+  console.error('Playwright is missing. Run npm ci, or set TANMEK_PLAYWRIGHT_MODULE to an existing installation; see docs/FINAL-QA-2026-10-30.md.');
   process.exit(1);
 }
 const executablePath = process.env.TANMEK_BROWSER_PATH || (engine === 'chromium' ? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/usr/bin/google-chrome', // Part of the ubuntu-24.04 image that builds the shop.
 ].find(existsSync) : undefined);
 const { BASE_PATH } = await import('../src/data/site.config.mjs');
 let server;
@@ -325,6 +327,7 @@ try {
     await trigger.click();
     await page.setViewportSize({ width: 1024, height: 844 });
     await page.waitForFunction(() => !document.body.classList.contains('catalog-drawer-open'));
+    await inPlace(); // For one frame the widened panel still stands where the closed one was.
     assert.deepEqual(await drawer.evaluate((el) => [el.getAttribute('role'), el.getAttribute('aria-modal'), el.inert, el.getAttribute('aria-labelledby')]), [null, null, false, 'catalog-sidebar-title'], 'a plain named area on a wide page');
     assert.match(await focus(), /^Усі товари/);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -918,7 +921,7 @@ try {
     await shot(motion, 'home-desktop');
     assert.equal(await motion.locator('.portrait').count(), 0);
     await scrollToElement(motion, '.catalog-grid__item:nth-child(20)');
-    assert.equal(await motion.locator('.catalog-grid__item:nth-child(20)').evaluate((el) => getComputedStyle(el).opacity), '1');
+    await motion.waitForFunction(() => getComputedStyle(document.querySelector('.catalog-grid__item:nth-child(20)')).opacity === '1', null, { timeout: 5000 });
 
     await go(motion, '404.html');
     await motion.waitForFunction(() => document.querySelector('[data-live]').classList.contains('is-live'));

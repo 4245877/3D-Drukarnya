@@ -13,9 +13,22 @@ SEO, structured data й доступність для пошукових та AI
 
 ## Вимоги
 
-- **Node.js ≥ 22.19** (рекомендовано актуальний 22.x; зафіксовано в
-  `engines` у `package.json`). Мінімум враховує вимоги Astro та undici.
-- npm (постачається разом із Node.js).
+Для локальної збірки й обох завдань CI з Node.js використовуємо **22.24.0**
+з комплектним npm. Astro 7.5.3 потребує щонайменше Node.js 22.23.4.
+У Windows один раз розпакуйте [офіційний ZIP x64](https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip)
+у `%LOCALAPPDATA%\TANMEK`. У новому PowerShell у теці проєкту виконайте
+
+```powershell
+$env:Path = "$env:LOCALAPPDATA\TANMEK\node-v22.24.0-win-x64;$env:Path"
+node -v  # v22.24.0
+npm.cmd ci
+npm.cmd run dev
+```
+
+Шлях діє лише в цьому терміналі. Для SVGO 4.1.0 залишено два локальні для нього
+`overrides`, бо штатні діапазони повертають старі `css-what` і `domutils`
+(через `css-select`). Після оновлення SVGO повторіть `npm explain css-what
+css-select domutils` і `npm audit` без цих винятків в окремій копії.
 
 ## Команди
 
@@ -323,8 +336,15 @@ slug="<slug>">` з прозою всередині. Посилання на то
 пізньою відповіддю буфера, підсвітку розділів і сторінку 404. Сервер запускати не
 потрібно: `dist/` роздає `scripts/portrait-preview.mjs`. Фото, шрифти й месенджери підмінено на місці, тож результат не залежить
 від мережі, нікому нічого не надсилається, а системний буфер обміну не змінюється.
-Потрібен наявний Playwright (`TANMEK_PLAYWRIGHT_MODULE`); він не є залежністю
-проєкту, тому в CI цього прогону немає.
+Браузером керує закріплений `playwright-core` (лише для розробки, на сайт не
+потрапляє): після `npm ci` він бере вже встановлений Edge або Chrome і нічого не
+завантажує. Для Firefox і WebKit потрібні відповідні збірки Playwright.
+`PLAYWRIGHT_BROWSERS_PATH` вказує їхню теку, `TANMEK_PLAYWRIGHT_MODULE` дозволяє
+обрати сумісний модуль, а `TANMEK_BROWSER_PATH` — виконуваний файл одного браузера.
+
+У CI цей прогін іде після збірки в Chrome з образу `ubuntu-24.04`. Поки що він лише
+показує фактичний результат у підсумку запуску й попереджає про помилку,
+не зупиняючи деплой (`continue-on-error` у workflow).
 
 Чи зупиняється Tab на звичайних посиланнях, вирішує рушій: перевірка спершу питає
 про це окрему сторінку без сайту. Якщо WebKit посилання пропускає, штатна поведінка
@@ -343,8 +363,9 @@ Workflow: [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
 
 Job `build` (тільки `contents: read`): `npm ci` → `npm audit
 --audit-level=high` → `npm run validate:data` → `npm run check` → `npm test` →
-`npm run build` → `npm run check:build` → завантаження артефакту Pages. Падіння будь-якого кроку
-зупиняє деплой. Job `deploy` — єдиний із правами `pages: write` +
+`npm run build` → `npm run check:build` → `npm run indexnow:dry-run` →
+`npm run check:ui -- --short` → завантаження артефакту Pages. Падіння будь-якого
+кроку, крім браузерного, зупиняє деплой. Job `deploy` — єдиний із правами `pages: write` +
 `id-token: write`. Job `indexnow` виконується після успішного деплою й надсилає
 URL зі згенерованого sitemap у IndexNow (Bing, Yandex, Seznam, Naver, Yep);
 на щотижневому cron він пропускається, а помилка відправки не валить уже
@@ -363,6 +384,8 @@ npm run validate:data
 npm run check
 npm test
 npm run build
+npm run check:build
+npm run check:ui -- --short
 ```
 
 ## Обмеження GitHub Pages: HTTP-заголовки

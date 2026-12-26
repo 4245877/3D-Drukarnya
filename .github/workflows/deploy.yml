@@ -38,9 +38,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          # Must satisfy package.json and the build toolchain, including
-          # undici (Node >= 22.19). Astro stays on the compatible 7.3 line.
-          node-version: 22
+          node-version: '22.24.0'
           cache: npm
 
       - name: Install dependencies (clean install from lockfile)
@@ -71,6 +69,23 @@ jobs:
 
       - name: Validate IndexNow payload
         run: npm run indexnow:dry-run
+
+      # Use the runner's Chrome. Keep this advisory while collecting CI results.
+      - name: Walk through the key actions in Chrome (does not block the deploy)
+        id: chrome
+        run: npm run check:ui -- --short
+        continue-on-error: true
+        timeout-minutes: 5
+
+      - name: Report the Chrome result before continue-on-error
+        if: ${{ !cancelled() && steps.chrome.outcome != 'skipped' }}
+        env:
+          RESULT: ${{ steps.chrome.outcome }}
+        run: |
+          echo "Chrome · \`npm run check:ui -- --short\` · **$RESULT**" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$RESULT" != success ]; then
+            echo "::warning::Chrome buyer checks ended with $RESULT. See the Chrome step log. Deployment remains enabled."
+          fi
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -131,7 +146,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: '22.24.0'
 
       # The submitter has no dependencies beyond Node itself: it reads
       # dist/sitemap.xml and src/data/site.config.mjs, then POSTs once.
