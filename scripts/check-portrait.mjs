@@ -1,7 +1,6 @@
 // The portrait of the 404 page as buyers see it: its layers, motion, reduced
 // motion, no JavaScript. The scenarios live in check-ui.mjs; this runs them over
-// dist/ in every engine, or in the one TANMEK_BROWSER names. The canvas
-// experiment has a check of its own, check-portrait-studio.mjs.
+// dist/ in every engine, or in the one TANMEK_BROWSER names.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 

@@ -376,6 +376,8 @@ test('the schema rejects broken products', () => {
   rejects({ weightGrams: Number.NaN }, 'NaN weightGrams');
   rejects({ weightIsMaterialUse: 'true' }, 'string weightIsMaterialUse');
   rejects({ images: [] }, 'empty images array');
+  rejects({ images: ['  '] }, 'a blank photo must not become the site root');
+  rejects({ images: ['//example.com/i.png'] }, 'external photos need an explicit HTTPS URL');
   rejects({ images: ['javascript:alert(1)'] }, 'javascript: image');
   rejects({ images: ['data:image/png;base64,AAAA'] }, 'data: image');
   rejects({ images: ['http://example.com/i.png'] }, 'plain-http image');

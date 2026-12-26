@@ -2,18 +2,13 @@ import type { z } from 'zod';
 import { isDraftPreview } from './draft-preview';
 import { selectCatalogProducts } from '../data/publication.mjs';
 import {
-  CATALOG_CATEGORIES,
   productSchema,
-  productVariantSchema,
   validateProductCollection,
 } from '../data/product.schema.mjs';
-
-export { CATALOG_CATEGORIES };
 
 // The schema (src/data/product.schema.mjs) is the single source of truth for
 // the product data contract; the TypeScript types are derived from it.
 export type Product = z.infer<typeof productSchema>;
-export type ProductVariant = z.infer<typeof productVariantSchema>;
 
 const productModules = import.meta.glob('../data/products/*.json', {
   eager: true,
@@ -41,7 +36,7 @@ if (errors.length > 0) {
  * the numeric part of the stable P-prefixed SKU as a deterministic fallback.
  * Rights-review and featured metadata intentionally do not affect this order.
  */
-export function compareProductsByMerchandising(a: Product, b: Product): number {
+function compareProductsByMerchandising(a: Product, b: Product): number {
   const priorityDifference = b.merchandisingPriority - a.merchandisingPriority;
   if (priorityDifference !== 0) {
     return priorityDifference;
@@ -59,10 +54,6 @@ const products: Product[] = selectCatalogProducts(validatedProducts, isDraftPrev
 
 export function getAllProducts(): Product[] {
   return products;
-}
-
-export function getProductBySlug(slug: string): Product | undefined {
-  return products.find((product) => product.slug === slug);
 }
 
 /**
@@ -106,17 +97,4 @@ export function getRelatedProducts(product: Product, limit = 4): Product[] {
 
 export function formatPrice(price: number): string {
   return `${new Intl.NumberFormat('uk-UA').format(price)} ₴`;
-}
-
-export function withBase(path: string | undefined): string {
-  if (!path) {
-    return '';
-  }
-
-  if (/^https?:\/\//i.test(path)) {
-    return path;
-  }
-
-  const normalized = path.replace(/^\/+/, '');
-  return `${import.meta.env.BASE_URL}${normalized}`;
 }

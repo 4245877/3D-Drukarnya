@@ -1,15 +1,11 @@
 ---
 import Layout from '../components/Layout.astro';
 import RaphtaliaPortrait from '../components/RaphtaliaPortrait.astro';
-import '../styles/pages/catalog.css';
+import { href } from '../utils/urls';
 
 // GitHub Pages serves dist/404.html for every missing URL under the site.
 // Same header, footer, buttons and brand illustration as the rest of the site:
 // a wrong address is still a page where someone is paying attention.
-const base = import.meta.env.BASE_URL.endsWith('/')
-  ? import.meta.env.BASE_URL
-  : `${import.meta.env.BASE_URL}/`;
-
 const title = 'Сторінку не знайдено (404) | TANMEK';
 const description =
   'Сторінку не знайдено. Перевір адресу або відкрий каталог стійок, NAS-корпусів, кріплень і аксесуарів для HomeLab.';
@@ -21,7 +17,7 @@ const description =
   canonicalPath="/404.html"
   noindex={true}
 >
-  <div class="catalog-page not-found ears-listen" data-live data-parallax>
+  <div class="not-found ears-listen" data-live data-parallax>
     <section class="not-found__inner container" aria-labelledby="not-found-title">
       <div class="not-found__copy">
         <p class="kicker">Помилка 404</p>
@@ -36,8 +32,8 @@ const description =
         </p>
 
         <div class="not-found__actions">
-          <a class="btn btn--primary btn--lg" href={base}>Переглянути товари</a>
-          <a class="btn btn--secondary btn--lg" href={`${base}#order-title`}>
+          <a class="btn btn--primary btn--lg" href={href()}>Переглянути товари</a>
+          <a class="btn btn--secondary btn--lg" href={href('#order-title')}>
             Строки та доставка
           </a>
         </div>

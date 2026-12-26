@@ -1,8 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isReducedCopy, photoSources } from '../src/utils/photo-sources.mjs';
+import { BASE_PATH, SITE_URL } from '../src/data/site.config.mjs';
+import { href, toAbsoluteUrl } from '../src/utils/urls.ts';
 
 const folder = 'https://media.printables.com/media/prints/1/images/2_ab';
+
+test('local links and photos keep the site base while external images keep their host', () => {
+  assert.equal(href(), BASE_PATH);
+  assert.equal(href(''), BASE_PATH);
+  assert.equal(href('/'), BASE_PATH);
+  assert.equal(href('#order-title'), `${BASE_PATH}#order-title`);
+  for (const path of ['images/item.png', '/images/item.png']) {
+    assert.equal(href(path), `${BASE_PATH}images/item.png`);
+    assert.equal(toAbsoluteUrl(path), `${SITE_URL}images/item.png`);
+  }
+  const external = `${folder}/item.jpg?size=1&format=webp`;
+  assert.equal(toAbsoluteUrl(external), external);
+  assert.equal(toAbsoluteUrl(external.slice('https:'.length)), external);
+});
 
 test('a Printables original gives way to its light copies everywhere but the zoom', () => {
   const { original, thumb, card, frame } = photoSources(`${folder}/photo.name.jpeg`);

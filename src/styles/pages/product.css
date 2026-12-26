@@ -47,15 +47,6 @@
   margin-top: var(--space-6);
 }
 
-.product-page__hero--solo {
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
-}
-
-.product-page__hero--solo .product-page__summary {
-  max-width: 40rem;
-}
-
 /* The summary column is taller than the gallery, so the *gallery* is the
    part that stays put while the buying information scrolls. */
 .product-page__gallery {

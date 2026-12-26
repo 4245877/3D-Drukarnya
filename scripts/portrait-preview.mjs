@@ -1,9 +1,8 @@
-// Local-only GitHub Pages simulation. The studio and source modules never enter dist.
+// Local-only GitHub Pages simulation for check-ui and the layered 404 portrait.
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import ts from 'typescript';
 import { BASE_PATH } from '../src/data/site.config.mjs';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -19,14 +18,6 @@ export function preview() {
     };
     try {
       const route = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-      if (route === '/studio/') return send(await readFile(new URL('./portrait-studio.html', import.meta.url)), mime['.html']);
-      const module = route.match(/^\/studio\/([a-z-]+)$/);
-      if (module) {
-        const source = await readFile(new URL('../src/scripts/portrait/' + module[1] + '.ts', import.meta.url), 'utf8');
-        return send(ts.transpileModule(source, { compilerOptions: {
-          module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
-        } }).outputText, mime['.js']);
-      }
       if (!route.startsWith(BASE_PATH)) return send('', 'text/plain', 404);
       let file = path.resolve(dist, route.slice(BASE_PATH.length));
       const relative = path.relative(dist, file);
@@ -44,6 +35,5 @@ if (path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 4377);
   preview().listen(port, '127.0.0.1', () => {
     console.log('404     http://127.0.0.1:' + port + BASE_PATH + '123');
-    console.log('Studio  http://127.0.0.1:' + port + '/studio/');
   });
 }

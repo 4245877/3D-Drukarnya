@@ -22,8 +22,8 @@ const links = [
 
 // The menu also lists the catalog's sections: on a phone it is the fastest way
 // to a category, and the links work without JavaScript.
-const categoryLinks = CATEGORIES.map((category, index) => ({
-  label: copy.categoryLabels[index],
+const categoryLinks = CATEGORIES.map((category) => ({
+  label: category.shortLabel,
   href: href(`catalog/${category.slug}/`),
 }));
 

@@ -16,7 +16,7 @@ import { PRICE_PER_GRAM_UAH, getPricingProfile } from '../../data/pricing.config
 import { OLX_URL, SITE_NAME } from '../../data/site.config.mjs';
 import { getAllProducts, getRelatedProducts } from '../../utils/products';
 import type { Product } from '../../utils/products';
-import { absoluteUrl, href } from '../../utils/urls';
+import { absoluteUrl, href, toAbsoluteUrl } from '../../utils/urls';
 import {
   breadcrumbNode,
   graph,
@@ -59,20 +59,9 @@ const pageDescription = product.shortDescription
     )} ${META_DESCRIPTION_SUFFIX}`
   : truncate(product.description, META_DESCRIPTION_MAX);
 
-const toImageUrl = (image: string) => {
-  if (!image) return '';
-
-  if (/^https?:\/\//i.test(image)) return image;
-  if (/^\/\//.test(image)) return `https:${image}`;
-
-  return absoluteUrl(image);
-};
-
-const imageUrls = product.images.map(toImageUrl).filter(Boolean);
-const hasImages = imageUrls.length > 0;
-// When the product has no usable image, Layout falls back to the site's
-// branded OG image on its own (empty string → default).
-const ogImage = imageUrls[0] ?? '';
+// The schema requires at least one non-empty photo. Use the same originals
+// for metadata and zoom. An empty reference must never resolve to the home page.
+const imageUrls = product.images.filter(Boolean).map(toAbsoluteUrl);
 
 const productUrl = absoluteUrl(`products/${product.slug}/`);
 const rackSelection = offersRackSelection(product.sku);
@@ -222,7 +211,7 @@ const pageSections = [
   hasFacts ? { id: 'product-details', label: 'Характеристики' } : null,
   hasVariants ? { id: 'product-variants', label: 'Варіанти' } : null,
   { id: 'fdm-print-use-cases', label: 'Комплектація' },
-  hasImages ? { id: 'product-gallery', label: 'Зображення' } : null,
+  { id: 'product-gallery', label: 'Зображення' },
 ].filter((item): item is { id: string; label: string } => Boolean(item));
 
 // Public attribution is intentionally separate from internal rights-review
@@ -296,7 +285,7 @@ const structuredData = graph([
       '@id': `${productUrl}#product`,
       name: product.title,
       description: product.description,
-      image: hasImages ? imageUrls : undefined,
+      image: imageUrls,
       sku: product.sku,
       category: product.category,
       material: product.material,
@@ -324,7 +313,7 @@ const structuredData = graph([
   title={pageTitle}
   description={pageDescription}
   canonicalPath={`/products/${product.slug}/`}
-  image={ogImage}
+  image={imageUrls[0]}
   imageAlt={product.title}
   keywords={pageKeywords}
   ogType="product"
@@ -348,17 +337,15 @@ const structuredData = graph([
         ]}
       />
 
-      <div class:list={['product-page__hero', { 'product-page__hero--solo': !hasImages }]}>
-        {hasImages && (
-          <section
-            id="product-gallery"
-            class="product-page__gallery"
-            aria-label="Зображення товару"
-          >
-            <ProductGallery title={product.title} images={imageUrls} />
-            {product.imageNotice && <p class="product-specs__note">{product.imageNotice}</p>}
-          </section>
-        )}
+      <div class="product-page__hero">
+        <section
+          id="product-gallery"
+          class="product-page__gallery"
+          aria-label="Зображення товару"
+        >
+          <ProductGallery title={product.title} images={imageUrls} />
+          {product.imageNotice && <p class="product-specs__note">{product.imageNotice}</p>}
+        </section>
 
         <div class="product-page__summary">
           <header class="product-summary__head">

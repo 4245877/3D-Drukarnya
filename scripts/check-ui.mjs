@@ -173,6 +173,12 @@ async function scrollToElement(page, selector) {
     .map((a) => a.finished.catch(() => {}))));
 }
 
+// A wrapper can still be fading in after the element we scrolled to has settled.
+async function waitForReveal(page, selector) {
+  await page.waitForFunction((selector) => getComputedStyle(document.querySelector(selector)).opacity === '1',
+    selector, { timeout: 5000 });
+}
+
 try {
   linksTakeTab = await tabStopsAtLinks();
   console.log(`${engine} ${browser.version()}: Tab ${linksTakeTab ? 'stops at' : 'SKIPS'} ordinary links on a page of its own.`);
@@ -921,7 +927,7 @@ try {
     await shot(motion, 'home-desktop');
     assert.equal(await motion.locator('.portrait').count(), 0);
     await scrollToElement(motion, '.catalog-grid__item:nth-child(20)');
-    await motion.waitForFunction(() => getComputedStyle(document.querySelector('.catalog-grid__item:nth-child(20)')).opacity === '1', null, { timeout: 5000 });
+    await waitForReveal(motion, '.catalog-grid__item:nth-child(20)');
 
     await go(motion, '404.html');
     await motion.waitForFunction(() => document.querySelector('[data-live]').classList.contains('is-live'));
@@ -1061,9 +1067,8 @@ try {
     assert.equal(await motion.locator('[data-catalog-item]:not([hidden])').count(), catalog.length);
     assert.equal(await motion.locator('[data-catalog-item].reveal-pending').count(), 0);
     await scrollToElement(motion, '[data-sla-mechanism]');
-    await motion.waitForTimeout(250);
+    await waitForReveal(motion, '.sla-preview__inner');
     const mechanism = motion.locator('[data-sla-mechanism]');
-    assert.equal(await motion.locator('.sla-preview__inner').evaluate((el) => getComputedStyle(el).opacity), '1');
     assert.ok((await mechanism.boundingBox()).height > 200);
     assert.equal(await mechanism.locator('.sla-mechanism__moving').evaluate((el) => getComputedStyle(el).animationPlayState), 'running');
     await shot(motion, 'sla-mechanism-visible');
@@ -1081,18 +1086,26 @@ try {
     const disclosure = motion.locator('.sla-faq__item').first();
     await scrollToElement(motion, '.sla-faq__item');
     const collapsed = (await disclosure.boundingBox()).height;
-    await disclosure.locator('summary').click();
-    await motion.waitForTimeout(40);
-    const duringOpen = (await disclosure.boundingBox()).height;
-    await motion.waitForTimeout(350);
-    const expanded = (await disclosure.boundingBox()).height;
-    assert.ok(duringOpen > collapsed && duringOpen < expanded, `smooth opening: ${collapsed}, ${duringOpen}, ${expanded}`);
-    await disclosure.locator('summary').click();
-    await motion.waitForTimeout(40);
-    const duringClose = (await disclosure.boundingBox()).height;
-    assert.ok(duringClose > collapsed && duringClose < expanded, `smooth closing: ${duringClose}`);
-    await motion.waitForTimeout(350);
-    assert.ok(Math.abs((await disclosure.boundingBox()).height - collapsed) < 1);
+    const toggleHeights = async () => {
+      await disclosure.locator('summary').click();
+      // WebKit can still be on the first frame at 40 ms.
+      return disclosure.evaluate(async (el) => {
+        const heights = [];
+        const start = performance.now();
+        do {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          heights.push(el.getBoundingClientRect().height);
+        } while (performance.now() - start < 390);
+        return heights;
+      });
+    };
+    const opening = await toggleHeights();
+    const expanded = opening.at(-1);
+    const intermediate = (height) => height > collapsed && height < expanded;
+    assert.ok(opening.some(intermediate), `smooth opening: ${opening}`);
+    const closing = await toggleHeights();
+    assert.ok(closing.some(intermediate), `smooth closing: ${closing}`);
+    assert.ok(Math.abs(closing.at(-1) - collapsed) < 1);
     await disclosure.locator('summary').click();
     await motion.waitForTimeout(40);
     await disclosure.locator('summary').click();

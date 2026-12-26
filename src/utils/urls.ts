@@ -2,9 +2,9 @@
 // site-config source (src/data/site.config.mjs) rather than from
 // `Astro.site` + `import.meta.env.BASE_URL` recomputed per page, so canonical
 // links, JSON-LD `@id`s, Open Graph URLs and the sitemap can never disagree.
-import { BASE_PATH, SITE_URL, absoluteUrl } from '../data/site.config.mjs';
+import { BASE_PATH, absoluteUrl } from '../data/site.config.mjs';
 
-export { BASE_PATH, SITE_URL, absoluteUrl };
+export { absoluteUrl };
 
 /**
  * Site-relative href for an internal link (`/3D-Drukarnya/catalog/`).

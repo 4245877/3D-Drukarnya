@@ -1,42 +1,33 @@
 ---
 import ProductPrice from './ProductPrice.astro';
 import type { Product } from '../utils/products';
-import { withBase } from '../utils/products';
+import { href } from '../utils/urls';
 import { LARGE_COPY, photoSources } from '../utils/photo-sources.mjs';
 import { offersRackSelection } from '../utils/contact.mjs';
-import { RUSSIAN_PRODUCTS } from '../data/products.ru.mjs';
-import { RUSSIAN_CATEGORIES } from '../data/categories.ru.mjs';
-import { getCategoryByName } from '../data/categories.mjs';
 
 import '../styles/components/product-card.css';
 
 interface Props {
   product: Product;
-  lang?: 'uk' | 'ru';
 }
 
-const { product, lang = 'uk' } = Astro.props;
-const isRu = lang === 'ru';
-const translated = isRu ? RUSSIAN_PRODUCTS[product.sku] : undefined;
-if (isRu && !translated) throw new Error(`Missing Russian copy for ${product.sku}`);
-const title = translated?.title ?? product.title;
-const description = translated?.summary ?? product.shortDescription;
-const categorySlug = getCategoryByName(product.category)?.slug;
-const categoryLabel = isRu && categorySlug ? RUSSIAN_CATEGORIES[categorySlug].label : product.category;
-const href = `${import.meta.env.BASE_URL}${isRu ? 'ru/' : ''}products/${product.slug}/`;
-const imageSrc = withBase(product.images[0]);
+const { product } = Astro.props;
+const { title } = product;
+const productHref = href(`products/${product.slug}/`);
+const [cover = ''] = product.images;
+const imageSrc = !cover || /^https?:\/\//i.test(cover) ? cover : href(cover);
 const photo = photoSources(imageSrc).card;
 const largeCopy = photo.large === photo.src ? undefined : photo.large;
 // Same typed field that drives the product page and the JSON-LD offer shape.
 const isDraft = product.publicationStatus === 'draft';
-const priceLabel = isDraft ? (isRu ? 'Ориентировочная цена' : 'Орієнтовна ціна') : product.priceType === 'from' ? (isRu ? 'Цена от' : 'Ціна від') : (isRu ? 'Цена' : 'Ціна');
+const priceLabel = isDraft ? 'Орієнтовна ціна' : product.priceType === 'from' ? 'Ціна від' : 'Ціна';
 ---
 
 <article class="product-card">
   <a
     class="product-card__image-link"
-    href={href}
-    aria-label={`${isRu ? 'Перейти к товару' : 'Перейти до товару'} ${title}`}
+    href={productHref}
+    aria-label={`Перейти до товару ${title}`}
   >
     {imageSrc && (
       <Fragment>
@@ -77,16 +68,16 @@ const priceLabel = isDraft ? (isRu ? 'Ориентировочная цена' :
   <div class="product-card__body">
     {isDraft && <p class="tag tag--copper">Чернетка · продаж ще не відкрито</p>}
     <p class="product-card__category tag tag--copper">
-      {categoryLabel ?? 'Товар'}
+      {product.category}
     </p>
 
     <h3 class="product-card__title">
-      <a href={href}>{title}</a>
+      <a href={productHref}>{title}</a>
     </h3>
 
     <p class:list={['product-card__description', {
-      'product-card__description--kit': !isRu && offersRackSelection(product.sku),
-    }]}>{description}</p>
+      'product-card__description--kit': offersRackSelection(product.sku),
+    }]}>{product.shortDescription}</p>
 
     {/* Price and CTA share one bottom row — stacking them cost the card
         ~90px of height on columns that are now wide enough to hold both. */}
@@ -98,10 +89,10 @@ const priceLabel = isDraft ? (isRu ? 'Ориентировочная цена' :
 
       <a
         class="btn btn--sm product-card__button"
-        href={href}
-        aria-label={`${isRu ? 'Подробнее о' : 'Детальніше про'} ${title}`}
+        href={productHref}
+        aria-label={`Детальніше про ${title}`}
       >
-        {isRu ? 'Подробнее' : 'Детальніше'}
+        Детальніше
       </a>
     </div>
   </div>

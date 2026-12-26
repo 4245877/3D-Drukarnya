@@ -8,7 +8,7 @@ import SiteHeader from './SiteHeader.astro';
 import SiteFooter from './SiteFooter.astro';
 import ContactSupport from './ContactSupport.astro';
 import { SITE_LANG, SITE_LOCALE, SITE_NAME } from '../data/site.config.mjs';
-import { absoluteUrl, toAbsoluteUrl } from '../utils/urls';
+import { absoluteUrl, href, toAbsoluteUrl } from '../utils/urls';
 import { getSearchTerms } from '../data/search-terms.mjs';
 import { getAllProducts } from '../utils/products';
 
@@ -65,7 +65,7 @@ const detectImageMime = (url: string): string | undefined => {
   return undefined;
 };
 
-const canonicalUrl = absoluteUrl(canonicalPath === '/' ? '' : canonicalPath);
+const canonicalUrl = absoluteUrl(canonicalPath);
 const sitemapUrl = absoluteUrl('sitemap.xml');
 
 const imagePath = image?.trim() || DEFAULT_OG_IMAGE;
@@ -77,10 +77,10 @@ const resolvedImageAlt = isDefaultOgImage
   : imageAlt || title;
 const resolvedImageMime = detectImageMime(resolvedImage);
 
-const faviconIcoPath = `${import.meta.env.BASE_URL}favicon.ico`;
-const favicon16Path = `${import.meta.env.BASE_URL}favicon-16x16.png`;
-const favicon32Path = `${import.meta.env.BASE_URL}favicon-32x32.png`;
-const appleTouchIconPath = `${import.meta.env.BASE_URL}apple-touch-icon.png`;
+const faviconIcoPath = href('favicon.ico');
+const favicon16Path = href('favicon-16x16.png');
+const favicon32Path = href('favicon-32x32.png');
+const appleTouchIconPath = href('apple-touch-icon.png');
 
 // Indexable pages opt into the largest preview Google and Bing will grant.
 // max-image-preview / max-snippet are documented robots-meta directives; a

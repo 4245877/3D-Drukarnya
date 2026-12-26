@@ -161,7 +161,7 @@ export const WEIGHT_PENDING_SKUS = new Set([
   'P40', 'P41', 'P42', 'P43', 'P44', 'P45', 'P46', 'P47', 'P48', 'P49',
 ]);
 
-export const productVariantSchema = z.strictObject({
+const productVariantSchema = z.strictObject({
   name: nonEmptyString,
   description: nonEmptyString,
   badge: nonEmptyString.optional(),

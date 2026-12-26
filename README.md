@@ -25,17 +25,23 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Шлях діє лише в цьому терміналі. Для SVGO 4.1.0 залишено два локальні для нього
-`overrides`, бо штатні діапазони повертають старі `css-what` і `domutils`
-(через `css-select`). Після оновлення SVGO повторіть `npm explain css-what
-css-select domutils` і `npm audit` без цих винятків в окремій копії.
+Шлях діє лише в цьому терміналі. У кожному новому вікні PowerShell повторіть
+перший рядок. Відкрийте `http://localhost:4321/3D-Drukarnya/` або адресу,
+яку вивів Astro. Щоб зупинити сервер, натисніть Ctrl+C.
+
+Для SVGO 4.1.0 діють два `overrides`, бо штатні діапазони повертають старі
+`css-what` і `domutils` (через `css-select`). Після оновлення SVGO перевірте
+`npm explain css-what css-select domutils` і `npm audit` без цих винятків в окремій копії.
+Astro 7.5.3 також використовує локальний `vendor/http-cache-semantics`.
+Версія 4.3.0 з реєстру не проходить перевірки повторного використання кешу.
+Перед заміною виконайте `node --test tests/http-cache-semantics.test.mjs`.
 
 ## Команди
 
 | Команда                 | Що робить                                                            |
 | ----------------------- | -------------------------------------------------------------------- |
 | `npm ci`                | Чиста відтворювана установка залежностей із `package-lock.json`      |
-| `npm run dev`           | Dev-сервер із живим перезавантаженням                                 |
+| `npm run dev`, `npm start` | Dev-сервер із живим перезавантаженням |
 | `npm run dev:drafts`    | Приватний перегляд каталогу з можливими чернетками на `http://127.0.0.1:4322/3D-Drukarnya/` |
 | `npm run validate:data` | Перевірка всіх JSON-файлів товарів за схемою (ненульовий код при помилці) |
 | `npm run prices:recalculate` | Перерахунок цін за вагою або погодженим профілем аналога |
@@ -45,13 +51,13 @@ css-select domutils` і `npm audit` без цих винятків в окрем
 | `npm run build`         | Production-збірка у `dist/`                                           |
 | `npm run check:build`   | Перевірки готового артефакту в `dist/` (метадані, JSON-LD, посилання) |
 | `npm run check:design`  | 15 навмисних дефектів в ізольованій копії: перевірка дієвості регресійних тестів |
-| `npm run check:ui`      | Браузерний аудит Firefox/Chromium через наявний Playwright; `TANMEK_BROWSER=firefox` обирає Gecko; `npm run check:ui -- --only=navigation` запускає лише сценарії навігації, також із `TANMEK_BROWSER=webkit`; `npm run check:ui -- --short` — [ключові дії покупця за хвилину](#браузерні-перевірки); [налаштування](docs/FIREFOX-AUDIT-2026-10-30.md) |
+| `npm run check:ui`      | Повна перевірка через запущений preview. [Короткий прогін](#браузерні-перевірки) запускає сервер самостійно |
 | `npm run check:performance` | Трасування анімацій на desktop/mobile з CPU ×1/×6, перевірка пауз і відсутності покадрового layout; [аудит](docs/PERFORMANCE-AUDIT-2026-10-30.md) |
 | `npm run check:performance:gecko` | Три заміри rAF для кожної ширини 1440/390 px у Firefox, перевірка пауз та швидкого перемикання галереї; [аудит Gecko](docs/FIREFOX-AUDIT-2026-10-30.md) |
 | `npm run check:performance:frames` | Порівняння однакових кадрів до/після змін; шляхи до двох наборів PNG можна передати аргументами |
-| `npm run check:drafts`  | Новий товар і чернетка в тимчасових копіях сайту: усі перевірки проходять без змін, а 17 навмисних поломок (витік чернетки, зникла сторінка, зайвий Offer) виявляються; номери беруться вільні, каталог і `dist/` не змінюються |
-| `npm run check:catalog` | HTTP-перевірка приватного перегляду: сторінки всіх товарів і чернеток, ціни, Offer, категорії, обкладинки, галереї, sitemap і кнопки замовлення |
-| `npm run preview`       | Локальний перегляд зібраного сайту                                    |
+| `npm run check:drafts`  | Додає товар і чернетку в тимчасових копіях, перевіряє публікацію й виявлення навмисних дефектів. Робочі дані та `dist/` залишаються без змін |
+| `npm run check:catalog` | Сам запускає приватний перегляд і перевіряє картки, сторінки, ціни, Offer, категорії, фото, sitemap і кнопки замовлення через HTTP |
+| `npm run preview`       | Перегляд готового `dist/` після `npm run build` |
 | `npm audit`             | Перевірка залежностей на відомі вразливості                           |
 | `npm run indexnow:dry-run` | Показує, які URL буде надіслано в IndexNow (нічого не надсилає)    |
 | `npm run indexnow:submit`  | Ручна відправка URL із `dist/sitemap.xml` в IndexNow               |
@@ -144,7 +150,7 @@ P40–P49 знижені вдвічі з округленням до цілої 
 після чого застосовує чинну політику. Наявність і негайне відправлення не
 заявляються: `availability: unconfirmed`, термін узгоджується після перевірки
 конфігурації. Кнопки OLX доступні, а `publishOffer: false` поки утримує
-попередні торгові дані поза JSON-LD. Актуальний стан: [публікація](docs/CATALOG-PUBLICATION-2026-10-04.md).
+попередні торгові дані поза JSON-LD. [Історія публікації](docs/CATALOG-PUBLICATION-2026-10-04.md).
 
 ### Чернетки
 
@@ -197,7 +203,9 @@ production-збірка їх не показують. `npm run dev:drafts` за�
    [`scripts/published-products.mjs`](scripts/published-products.mjs) та взаємний
    порядок цих товарів. Після публікації туди можна дописати й новий товар, щоб
    його сторінка не зникла непомітно: правила для P1–P53 від цього не зміняться.
-8. Запустіть `npm run validate:data` і `npm test` — помилки вкажуть файл і поле.
+8. Запустіть `npm run validate:data`, `npm run prices:check`, `npm test` і
+   `npm run check:catalog`. Окремо виконайте `npm run check:drafts`, навіть
+   якщо зараз усі реальні товари опубліковані.
 9. Для опублікованого товару сторінка, каталог і `sitemap.xml` оновляться автоматично.
 
 ### Фото товарів
@@ -234,19 +242,21 @@ production-збірка їх не показують. `npm run dev:drafts` за�
 
 ## Структура сайту
 
-| Маршрут | Кількість | Джерело |
-| --- | --- | --- |
-| `/` | 1 | [`src/pages/index.astro`](src/pages/index.astro) |
-| `/catalog/` | 1 | [`src/pages/catalog/index.astro`](src/pages/catalog/index.astro) |
-| `/catalog/<slug>/` | 4 | [`src/pages/catalog/[category].astro`](src/pages/catalog/[category].astro) з [`src/data/categories.mjs`](src/data/categories.mjs) |
-| `/guides/<slug>/` | 6 | сторінки в [`src/pages/guides/`](src/pages/guides/) + [`src/layouts/GuideLayout.astro`](src/layouts/GuideLayout.astro) |
-| `/sla/` | 1 | [`src/pages/sla.astro`](src/pages/sla.astro) |
-| `/products/<slug>/` | 53 | [`src/pages/products/[slug].astro`](src/pages/products/[slug].astro) з JSON товарів |
+| Маршрут | Джерело |
+| --- | --- |
+| `/` | [`src/pages/index.astro`](src/pages/index.astro) |
+| `/catalog/` | [`src/pages/catalog/index.astro`](src/pages/catalog/index.astro) |
+| `/catalog/<slug>/` | [Шаблон категорії](src/pages/catalog/[category].astro) і [дані категорій](src/data/categories.mjs) |
+| `/guides/<slug>/` | [Сторінки гайдів](src/pages/guides/) і [спільний макет](src/layouts/GuideLayout.astro) |
+| `/sla/` | [`src/pages/sla.astro`](src/pages/sla.astro) |
+| `/products/<slug>/` | [Шаблон товару](src/pages/products/[slug].astro) і [дані товарів](src/data/products/) |
 
-Публічний сайт має лише українську версію: 65 канонічних сторінок. Сумісні
-59 адрес `/en/` та `/ru/…` збережено як миттєві HTML-перенаправлення на
-відповідні українські сторінки. Вони не входять у sitemap і навігацію.
-Деталі та перевірки після публікації: [міграція мов](docs/LANGUAGE-MIGRATION-2026-10-22.md).
+Публічний сайт українськомовний. Після збірки `npm run indexnow:dry-run`
+показує актуальну кількість і перелік канонічних адрес із `dist/sitemap.xml`.
+Старі адреси `/en/`, `/ru/…` і колишніх розділів ведуть безпосередньо
+на українські сторінки через HTML-перенаправлення. Вони та `404.html`
+не входять у sitemap. Повний перелік перенаправлень містить `SITE_REDIRECTS`.
+Назви зі старих сторінок збережено як пошукові терміни.
 
 ### Модулі даних
 
@@ -299,7 +309,7 @@ slug="<slug>">` з прозою всередині. Посилання на то
   HTML-инʼєкцій.
 - `tests/seo-title.test.mjs` — SEO-`<title>` товарних сторінок: унікальність
   на реальних даних, розумна довжина, відсутність обрізань посеред слова.
-- `tests/photo-sources.test.mjs` — які копії фото завантажують картка, мініатюра
+- `tests/photo-sources.test.mjs` — базовий шлях, зовнішні адреси, які копії фото завантажують картка, мініатюра
   та основний кадр і що оригінал лишається для збільшення.
 - `tests/content-architecture.test.mjs` — контентна архітектура без збірки:
   одна посадкова сторінка на кожну категорію каталогу й жодних «сиріт» у
@@ -353,8 +363,17 @@ slug="<slug>">` з прозою всередині. Посилання на то
 
 `node scripts/check-portrait.mjs` перевіряє чинну ілюстрацію 404 у трьох рушіях:
 шари, анімацію, `prefers-reduced-motion`, роботу без JavaScript.
-`node scripts/check-portrait-studio.mjs` стосується лише експерименту з canvas,
-якого на сайті немає.
+Якщо задано `TANMEK_BROWSER`, перевіряється лише цей рушій.
+
+Для повного прогону спочатку зберіть сайт і запустіть
+`npm run preview -- --host 127.0.0.1 --port 4321`. У другому терміналі
+з тією самою версією Node.js виконайте `npm run check:ui`. Якщо порт інший,
+задайте `TANMEK_PREVIEW_URL` з повним шляхом, зокрема `/3D-Drukarnya/`.
+Повний прогін завантажує зовнішні фото та шрифти. Для окремих перевірок
+доступні `--only=navigation` та `--functional-only` після роздільника `--`.
+Рушій обирає `TANMEK_BROWSER` (`chromium`, `firefox` або `webkit`).
+Для окремих сценаріїв продуктивності вкажіть сумісний модуль Playwright
+через `TANMEK_PLAYWRIGHT_MODULE`.
 
 ## Деплой на GitHub Pages
 
@@ -370,8 +389,9 @@ Job `build` (тільки `contents: read`): `npm ci` → `npm audit
 URL зі згенерованого sitemap у IndexNow (Bing, Yandex, Seznam, Naver, Yep);
 на щотижневому cron він пропускається, а помилка відправки не валить уже
 живий деплой — деталі в [SEO-AI-SEARCH-SETUP.md](SEO-AI-SEARCH-SETUP.md).
-Усі сторонні actions закріплені за повними commit SHA;
-`concurrency` скасовує застарілий незавершений запуск. Оскільки всі залежності
+Усі сторонні actions закріплені за повними commit SHA.
+`concurrency` з `cancel-in-progress: false` дає активному деплою завершитися.
+Оскільки всі залежності
 проєкту — build-time (сайт статичний), аудит блокує деплой лише на
 high/critical.
 
@@ -385,28 +405,27 @@ npm run check
 npm test
 npm run build
 npm run check:build
+npm run indexnow:dry-run
 npm run check:ui -- --short
 ```
 
+Команди виконуються послідовно. `npm test` також збирає сайт у `dist/`.
+Перевірки `prices:check`, `check:catalog` і `check:drafts` запускайте локально
+додатково. Датовані звіти в [docs/](docs/) описують стан на день перевірки.
+Разові редакторські заміни завершені. Попередня студія портрета на canvas
+збережена окремо й доступна в історії Git у ревізії `c998f0b`.
+
 ## Обмеження GitHub Pages: HTTP-заголовки
 
-GitHub Pages **не дозволяє налаштовувати власні HTTP-заголовки відповіді**.
-Тому:
+HTTP-заголовки відповіді задає хостинг. Перевірити їх можна командою
+`curl -I https://4245877.github.io/3D-Drukarnya/`. Під час перевірки
+26.12.2026 Pages повертав `Strict-Transport-Security`.
 
-- `Content-Security-Policy`, `X-Frame-Options`, `Permissions-Policy`,
-  `Strict-Transport-Security` встановити неможливо. Ми свідомо **не** додаємо
-  їхні `<meta>`-«еквіваленти», які браузери не підтримують (це створювало б
-  хибне відчуття захисту).
-- Єдина політика зі стандартизованою in-document формою —
-  `<meta name="referrer" content="strict-origin-when-cross-origin">` — додана
-  в `Layout.astro`.
-- Сайт підготовлений до строгої CSP на майбутнє: inline-обробників подій немає
-  (`onerror` замінено на JS-обробник), скрипти та стилі виносяться в зовнішні
-  файли (`inlineStylesheets: 'never'`, `assetsInlineLimit: 0`). Єдиний
-  inline-`<script>` — JSON-LD (`application/ld+json`), який не виконується і
-  екранується через `toJsonLd`. Якщо сайт переїде на хостинг із підтримкою
-  заголовків (Cloudflare Pages, Netlify), строгу CSP можна буде ввімкнути
-  без переробки розмітки.
+У `Layout.astro` є `<meta name="referrer" content="strict-origin-when-cross-origin">`.
+Для CSP існує [обмежений варіант через meta](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP#csp_overview).
+Сайт його не встановлює. Скрипти й стилі винесені в зовнішні файли,
+JSON-LD екранується через `toJsonLd`. Нову політику варто окремо перевірити
+з фотографіями, шрифтами та діями покупця.
 
 ## Commit-повідомлення
 

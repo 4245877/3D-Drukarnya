@@ -17,8 +17,8 @@ const columns = [
     title: copy.catalog,
     links: [
       { label: copy.allCategories, href: href('catalog/') },
-      ...CATEGORIES.map((category, index) => ({
-        label: copy.categoryLabels[index],
+      ...CATEGORIES.map((category) => ({
+        label: category.shortLabel,
         href: href(`catalog/${category.slug}/`),
       })),
     ],
